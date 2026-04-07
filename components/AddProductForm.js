@@ -2,94 +2,166 @@
 
 import { useState } from 'react';
 
-export default function AddProductForm({ onProductAdded }) {
+const CATEGORY_OPTIONS = [
+  'Electronics',
+  'Clothing',
+  'Food',
+  'Books',
+  'Office',
+  'Hardware',
+  'Other',
+];
+
+const INITIAL_FORM = {
+  name: '',
+  sku: '',
+  description: '',
+  category: 'Electronics',
+  price: '',
+  stock: '',
+  lowStockThreshold: '10',
+};
+
+export default function AddProductForm({ onSubmit, loading }) {
   const [formData, setFormData] = useState({
-    name: '',
-    price: '',
-    stock: '',
-    category: 'Electronics'
+    ...INITIAL_FORM,
   });
-  const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setLoading(true);
-
     try {
-      const response = await fetch('/api/products', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: formData.name,
-          price: parseFloat(formData.price),
-          stock: parseInt(formData.stock),
-          category: formData.category
-        })
+      await onSubmit({
+        name: formData.name.trim(),
+        sku: formData.sku.trim(),
+        description: formData.description.trim(),
+        category: formData.category,
+        price: Number(formData.price),
+        stock: Number(formData.stock),
+        lowStockThreshold: Number(formData.lowStockThreshold),
       });
-
-      const result = await response.json();
-
-      if (result.success) {
-        alert('✅ Product added successfully!');
-        setFormData({ name: '', price: '', stock: '', category: 'Electronics' });
-        onProductAdded(); // Refresh the product list
-      } else {
-        alert('❌ Error: ' + (result.error || 'Failed to add product'));
-      }
+      setFormData({ ...INITIAL_FORM });
     } catch (error) {
-      alert('❌ Error connecting to API');
-    } finally {
-      setLoading(false);
+      return;
     }
   };
 
   return (
-    <div className="bg-white rounded-xl shadow-lg p-6 mb-8">
-      <h3 className="text-lg font-semibold text-gray-900 mb-4">Add New Product</h3>
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-5 gap-4">
-        <input
-          type="text"
-          placeholder="Product Name"
-          value={formData.name}
-          onChange={(e) => setFormData({...formData, name: e.target.value})}
-          required
-          className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-        />
-        <input
-          type="number"
-          step="0.01"
-          placeholder="Price"
-          value={formData.price}
-          onChange={(e) => setFormData({...formData, price: e.target.value})}
-          required
-          className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-        />
-        <input
-          type="number"
-          placeholder="Stock"
-          value={formData.stock}
-          onChange={(e) => setFormData({...formData, stock: e.target.value})}
-          required
-          className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-        />
-        <select
-          value={formData.category}
-          onChange={(e) => setFormData({...formData, category: e.target.value})}
-          className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-        >
-          <option>Electronics</option>
-          <option>Clothing</option>
-          <option>Food</option>
-          <option>Books</option>
-          <option>Other</option>
-        </select>
-        <button
-          type="submit"
-          disabled={loading}
-          className="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-medium disabled:bg-gray-400"
-        >
-          {loading ? 'Adding...' : '+ Add Product'}
-        </button>
+    <div className="rounded-[28px] border border-border/70 bg-card/85 p-6 shadow-soft backdrop-blur">
+      <div className="mb-5 flex items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-muted-foreground">
+            Product Composer
+          </p>
+          <h3 className="mt-2 text-xl font-semibold text-foreground">
+            Create a new inventory asset
+          </h3>
+        </div>
+        <div className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-300">
+          Admin only
+        </div>
+      </div>
+
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <label className="lg:col-span-4">
+          <span className="mb-2 block text-sm font-medium text-foreground">Product name</span>
+          <input
+            type="text"
+            placeholder="NextPay POS Terminal"
+            value={formData.name}
+            onChange={(event) => setFormData({ ...formData, name: event.target.value })}
+            required
+            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </label>
+
+        <label className="lg:col-span-2">
+          <span className="mb-2 block text-sm font-medium text-foreground">SKU</span>
+          <input
+            type="text"
+            placeholder="POS-001"
+            value={formData.sku}
+            onChange={(event) => setFormData({ ...formData, sku: event.target.value })}
+            required
+            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm uppercase text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </label>
+
+        <label className="lg:col-span-2">
+          <span className="mb-2 block text-sm font-medium text-foreground">Price</span>
+          <input
+            type="number"
+            min="0.01"
+            step="0.01"
+            value={formData.price}
+            onChange={(event) => setFormData({ ...formData, price: event.target.value })}
+            required
+            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </label>
+
+        <label className="lg:col-span-2">
+          <span className="mb-2 block text-sm font-medium text-foreground">Stock</span>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={formData.stock}
+            onChange={(event) => setFormData({ ...formData, stock: event.target.value })}
+            required
+            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </label>
+
+        <label className="lg:col-span-2">
+          <span className="mb-2 block text-sm font-medium text-foreground">Threshold</span>
+          <input
+            type="number"
+            min="0"
+            step="1"
+            value={formData.lowStockThreshold}
+            onChange={(event) =>
+              setFormData({ ...formData, lowStockThreshold: event.target.value })
+            }
+            required
+            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </label>
+
+        <label className="lg:col-span-3">
+          <span className="mb-2 block text-sm font-medium text-foreground">Category</span>
+          <select
+            value={formData.category}
+            onChange={(event) => setFormData({ ...formData, category: event.target.value })}
+            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+          >
+            {CATEGORY_OPTIONS.map((option) => (
+              <option key={option}>{option}</option>
+            ))}
+          </select>
+        </label>
+
+        <label className="lg:col-span-7">
+          <span className="mb-2 block text-sm font-medium text-foreground">Description</span>
+          <input
+            type="text"
+            placeholder="Compact card-present device for SME checkout counters."
+            value={formData.description}
+            onChange={(event) =>
+              setFormData({ ...formData, description: event.target.value })
+            }
+            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+          />
+        </label>
+
+        <div className="flex items-end lg:col-span-2">
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full rounded-2xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:translate-y-[-1px] hover:shadow-xl hover:shadow-primary/30 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {loading ? 'Creating...' : 'Create Product'}
+          </button>
+        </div>
       </form>
     </div>
   );

@@ -1,92 +1,53 @@
-import { NextResponse } from 'next/server';
 import connectDB from '@/lib/db';
+import { requireAuth } from '@/lib/auth';
+import { successResponse, withRouteHandler, parseJsonBody } from '@/lib/api';
+import { AppError } from '@/lib/errors';
+import { productCreateSchema } from '@/lib/validation';
+import { syncLowStockAlert } from '@/lib/alerts';
 import Product from '@/models/Product';
 
-// GET: Fetch all products
-export async function GET() {
-  try {
-    await connectDB();
-    
-    const products = await Product.find({}).sort({ createdAt: -1 });
-    
-    return NextResponse.json({
-      success: true,
-      count: products.length,
-      data: products,
-    });
-  } catch (error) {
-    console.error('❌ GET Error:', error);
-    return NextResponse.json(
-      {
-        success: false,
-        error: 'Failed to fetch products',
-      },
-      { status: 500 }
-    );
+export const GET = withRouteHandler(async (request) => {
+  const user = await requireAuth(request, ['admin', 'user']);
+  await connectDB();
+
+  const query =
+    user.role === 'admin' ? {} : { isActive: true };
+
+  const products = await Product.find(query).sort({ createdAt: -1 }).lean();
+
+  return successResponse({
+    items: products.map((product) => ({
+      ...product,
+      _id: product._id.toString(),
+    })),
+  });
+});
+
+export const POST = withRouteHandler(async (request) => {
+  await requireAuth(request, ['admin']);
+  await connectDB();
+
+  const payload = productCreateSchema.parse(await parseJsonBody(request));
+  const existingProduct = await Product.findOne({ sku: payload.sku.toUpperCase() });
+
+  if (existingProduct) {
+    throw new AppError('A product with this SKU already exists', 409);
   }
-}
 
-// POST: Add a new product
-export async function POST(request) {
-  try {
-    await connectDB();
-    
-    const body = await request.json();
-    const { name, price, stock, category } = body;
+  const product = await Product.create({
+    ...payload,
+    sku: payload.sku.toUpperCase(),
+  });
 
-    // Validation
-    if (!name || !price || stock === undefined || !category) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Missing required fields: name, price, stock, category',
-        },
-        { status: 400 }
-      );
-    }
+  await syncLowStockAlert(product);
 
-    // Create product
-    const product = await Product.create({
-      name,
-      price,
-      stock,
-      category,
-    });
-
-    // 🤖 AUTOMATED LOW STOCK ALERT (Simulating Cron Job Logic)
-    if (stock < 10) {
-      console.log(`⚠️ LOW STOCK ALERT: ${name} (Stock: ${stock})`);
-    }
-
-    return NextResponse.json(
-      {
-        success: true,
-        message: 'Product created successfully',
-        data: product,
+  return successResponse(
+    {
+      item: {
+        ...product.toObject(),
+        _id: product._id.toString(),
       },
-      { status: 201 }
-    );
-  } catch (error) {
-    console.error('❌ POST Error:', error);
-    
-    // Handle Mongoose validation errors
-    if (error.name === 'ValidationError') {
-      const messages = Object.values(error.errors).map((err) => err.message);
-      return NextResponse.json(
-        {
-          success: false,
-          error: messages,
-        },
-        { status: 400 }
-      );
-    }
-
-    return NextResponse.json(
-      {
-        success: false,
-        error: 'Failed to create product',
-      },
-      { status: 500 }
-    );
-  }
-}
+    },
+    201
+  );
+});
