@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import AddProductForm from '@/components/AddProductForm';
-import { useTheme } from '@/components/providers/ThemeProvider';
 import { useToast } from '@/components/providers/ToastProvider';
 
 const AUTH_INITIAL_STATE = {
@@ -15,14 +14,14 @@ const AUTH_INITIAL_STATE = {
 
 const PERSONAL_TABS = [
   { id: 'overview', label: 'Overview' },
-  { id: 'catalog', label: 'Catalog' },
+  { id: 'catalog', label: 'Products' },
   { id: 'transactions', label: 'Transactions' },
 ];
 
 const ADMIN_TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'inventory', label: 'Inventory' },
-  { id: 'catalog', label: 'Catalog' },
+  { id: 'catalog', label: 'Products' },
   { id: 'transactions', label: 'Transactions' },
   { id: 'alerts', label: 'Alerts' },
 ];
@@ -109,8 +108,11 @@ function getInventoryStatus(product) {
   return 'healthy';
 }
 
+function cn(...values) {
+  return values.filter(Boolean).join(' ');
+}
+
 export default function FintechPlatform() {
-  const { resolvedTheme, toggleTheme } = useTheme();
   const { pushToast } = useToast();
 
   const [session, setSession] = useState(null);
@@ -238,8 +240,7 @@ export default function FintechPlatform() {
     setAuthSubmitting(true);
 
     try {
-      const endpoint =
-        authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
+      const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
       const payload =
         authMode === 'login'
           ? {
@@ -264,7 +265,7 @@ export default function FintechPlatform() {
       setActiveTab(data.user.role === 'admin' ? 'overview' : 'catalog');
       pushToast({
         title: authMode === 'login' ? 'Signed in' : 'Account created',
-        description: `Welcome back, ${data.user.name}.`,
+        description: `Welcome ${data.user.name}`,
         tone: 'success',
       });
     } catch (error) {
@@ -288,8 +289,8 @@ export default function FintechPlatform() {
     setAlerts([]);
     setScreenError('');
     pushToast({
-      title: 'Logged out',
-      description: 'Your secure session has been cleared.',
+      title: 'Signed out',
+      description: 'Session cleared successfully',
       tone: 'success',
     });
   }
@@ -305,7 +306,7 @@ export default function FintechPlatform() {
 
       pushToast({
         title: 'Product created',
-        description: `${payload.name} is now available in inventory.`,
+        description: `${payload.name} is now available`,
         tone: 'success',
       });
       await Promise.all([loadCoreData(session), loadTransactions(session, transactionFilter)]);
@@ -346,8 +347,8 @@ export default function FintechPlatform() {
 
     if (Object.keys(payload).length === 0) {
       pushToast({
-        title: 'No inventory changes',
-        description: `Nothing new to save for ${product.name}.`,
+        title: 'No changes to save',
+        description: product.name,
       });
       return;
     }
@@ -361,18 +362,9 @@ export default function FintechPlatform() {
       });
       pushToast({
         title: 'Inventory updated',
-        description: `${product.name} has been updated.`,
+        description: product.name,
         tone: 'success',
       });
-      setInventoryDrafts((currentDrafts) => ({
-        ...currentDrafts,
-        [product._id]: {
-          price: String(product.price),
-          stockAdjustment: '0',
-          lowStockThreshold: String(product.lowStockThreshold),
-          isActive: product.isActive,
-        },
-      }));
       await loadCoreData(session);
     } catch (error) {
       pushToast({
@@ -391,7 +383,7 @@ export default function FintechPlatform() {
     if (!quantity || quantity < 1) {
       pushToast({
         title: 'Invalid quantity',
-        description: 'Choose at least one unit before processing a purchase.',
+        description: 'Choose at least one unit',
         tone: 'error',
       });
       return;
@@ -403,7 +395,7 @@ export default function FintechPlatform() {
     }));
 
     try {
-      const data = await requestJson('/api/transactions', {
+      await requestJson('/api/transactions', {
         method: 'POST',
         body: JSON.stringify({
           productId: product._id,
@@ -415,7 +407,7 @@ export default function FintechPlatform() {
 
       pushToast({
         title: 'Purchase successful',
-        description: `${quantity} unit${quantity > 1 ? 's were' : ' was'} charged to the mock processor.`,
+        description: `${quantity} unit${quantity > 1 ? 's' : ''} processed`,
         tone: 'success',
       });
       setPurchaseQuantities((currentQuantities) => ({
@@ -423,23 +415,13 @@ export default function FintechPlatform() {
         [product._id]: 1,
       }));
       await Promise.all([loadCoreData(session), loadTransactions(session, transactionFilter)]);
-      return data;
     } catch (error) {
-      if (error.status === 402 && error.payload?.transaction) {
-        pushToast({
-          title: 'Payment declined',
-          description: error.payload.transaction.failureReason || error.message,
-          tone: 'error',
-        });
-        await loadTransactions(session, transactionFilter);
-        return;
-      }
-
       pushToast({
-        title: 'Purchase failed',
+        title: error.status === 402 ? 'Payment declined' : 'Purchase failed',
         description: error.message,
         tone: 'error',
       });
+      await loadTransactions(session, transactionFilter);
     } finally {
       setProcessingPurchases((currentPurchases) => ({
         ...currentPurchases,
@@ -458,7 +440,7 @@ export default function FintechPlatform() {
       });
       pushToast({
         title: 'Alert updated',
-        description: `Alert marked as ${status}.`,
+        description: `Marked as ${status}`,
         tone: 'success',
       });
       await loadCoreData(session);
@@ -489,15 +471,12 @@ export default function FintechPlatform() {
 
   if (sessionLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background px-6">
-        <div className="w-full max-w-md rounded-[32px] border border-border bg-card/90 p-10 text-center shadow-soft backdrop-blur">
-          <div className="mx-auto h-14 w-14 animate-spin rounded-full border-4 border-primary/20 border-t-primary" />
-          <h1 className="mt-6 text-2xl font-semibold text-foreground">
-            Booting merchant control center
-          </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Verifying session, loading analytics surfaces, and preparing secure controls.
-          </p>
+      <div className="min-h-screen bg-background text-foreground">
+        <div className="mx-auto flex min-h-screen max-w-7xl items-center justify-center px-6 py-8">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-8 text-center">
+            <div className="mx-auto h-10 w-10 rounded-full border border-border border-t-primary animate-spin" />
+            <p className="mt-6 text-sm text-secondary">Loading workspace</p>
+          </div>
         </div>
       </div>
     );
@@ -505,94 +484,55 @@ export default function FintechPlatform() {
 
   if (!session) {
     return (
-      <div className="relative min-h-screen overflow-hidden bg-background text-foreground">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_left,_rgba(34,197,94,0.18),_transparent_28%),radial-gradient(circle_at_top_right,_rgba(59,130,246,0.16),_transparent_30%),linear-gradient(180deg,rgba(15,23,42,0.04),transparent_60%)] dark:bg-[radial-gradient(circle_at_top_left,_rgba(34,197,94,0.18),_transparent_28%),radial-gradient(circle_at_top_right,_rgba(56,189,248,0.16),_transparent_30%),linear-gradient(180deg,rgba(15,23,42,0.82),rgba(2,6,23,1)_65%)]" />
-        <div className="relative mx-auto flex min-h-screen max-w-7xl flex-col px-6 py-10 lg:px-8">
-          <header className="flex items-center justify-between">
-            <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card/80 px-4 py-2 text-xs font-semibold uppercase tracking-[0.28em] text-muted-foreground shadow-soft">
-                Commerce Treasury OS
-              </div>
-              <h1 className="mt-6 max-w-2xl text-4xl font-semibold tracking-tight text-foreground sm:text-6xl">
-                Inventory operations with payment-grade control.
-              </h1>
-              <p className="mt-5 max-w-2xl text-lg text-muted-foreground">
-                A recruiter-ready SME fintech console with transaction-safe purchasing,
-                role-aware operations, analytics, low-stock alerting, and premium
-                dashboard polish.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={toggleTheme}
-              className="rounded-full border border-border bg-card/80 px-4 py-2 text-sm font-medium text-foreground shadow-soft transition hover:-translate-y-0.5"
-            >
-              {resolvedTheme === 'dark' ? 'Switch to light' : 'Switch to dark'}
-            </button>
-          </header>
-
-          <div className="mt-12 grid gap-8 lg:grid-cols-[1.15fr_0.85fr]">
-            <div className="space-y-6">
-              <div className="grid gap-5 md:grid-cols-3">
-                <ShowcaseCard
-                  eyebrow="Revenue"
-                  title="$184.2K"
-                  description="Merchant GMV processed across product-led inventory transactions."
-                />
-                <ShowcaseCard
-                  eyebrow="Reliability"
-                  title="Atomic"
-                  description="Concurrent purchase protection with transactional stock updates."
-                />
-                <ShowcaseCard
-                  eyebrow="Alerts"
-                  title="Live"
-                  description="Low-stock notifications with resolution workflows for operators."
-                />
-              </div>
-              <div className="rounded-[32px] border border-border bg-card/85 p-6 shadow-soft backdrop-blur">
-                <p className="text-xs font-semibold uppercase tracking-[0.28em] text-muted-foreground">
-                  Included in the upgraded app
-                </p>
-                <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                  {[
-                    'JWT auth with admin and user roles',
-                    'MongoDB-backed transaction history',
-                    'Atomic inventory deduction with $inc',
-                    'Low-stock alert collection and workflows',
-                    'Admin analytics and top-seller views',
-                    'Dark and light themes with premium surfaces',
-                  ].map((item) => (
-                    <div
-                      key={item}
-                      className="rounded-2xl border border-border bg-background/70 px-4 py-4 text-sm text-foreground"
-                    >
-                      {item}
-                    </div>
-                  ))}
+      <div className="min-h-screen bg-background text-foreground">
+        <div className="mx-auto max-w-7xl px-6 py-8 lg:px-8">
+          <div className="grid min-h-[calc(100vh-4rem)] gap-8 lg:grid-cols-[1.15fr_0.85fr]">
+            <div className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-8">
+              <div>
+                <div className="inline-flex rounded-full border border-border bg-card px-3 py-1 text-xs font-normal uppercase tracking-[0.2em] text-secondary">
+                  Inventory Platform
                 </div>
+                <h1 className="mt-8 max-w-2xl text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
+                  Merchant operations in a minimal black control panel.
+                </h1>
+                <p className="mt-6 max-w-xl text-base font-normal leading-7 text-secondary">
+                  Secure inventory workflows, transaction-safe purchasing, role-aware access,
+                  alerts, and analytics in a clean interface built for real product demos.
+                </p>
+              </div>
+
+              <div className="grid gap-4 pt-10 sm:grid-cols-3">
+                <FeatureCard
+                  title="Atomic"
+                  description="Inventory deductions with transaction safety."
+                />
+                <FeatureCard
+                  title="Role-based"
+                  description="Separate admin and user workflows."
+                />
+                <FeatureCard
+                  title="Actionable"
+                  description="Alerts, analytics, and recent activity."
+                />
               </div>
             </div>
 
-            <div className="rounded-[32px] border border-border bg-card/90 p-6 shadow-soft backdrop-blur">
-              <div className="mb-6 flex items-center justify-between">
+            <div className="rounded-2xl border border-border bg-surface p-8">
+              <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.28em] text-muted-foreground">
-                    Secure Access
-                  </p>
+                  <p className="text-sm font-normal text-secondary">Secure access</p>
                   <h2 className="mt-2 text-2xl font-semibold text-foreground">
-                    {authMode === 'login' ? 'Sign in to continue' : 'Create an account'}
+                    {authMode === 'login' ? 'Sign in' : 'Create account'}
                   </h2>
                 </div>
-                <div className="rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-                  {authMode === 'login' ? 'Existing user' : 'New user'}
-                </div>
+                <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-normal text-secondary">
+                  {authMode === 'login' ? 'Login' : 'Register'}
+                </span>
               </div>
 
-              <form onSubmit={handleAuthSubmit} className="space-y-4">
+              <form onSubmit={handleAuthSubmit} className="mt-8 space-y-5">
                 {authMode === 'register' ? (
-                  <label className="block">
-                    <span className="mb-2 block text-sm font-medium text-foreground">Name</span>
+                  <Field label="Name">
                     <input
                       type="text"
                       value={authForm.name}
@@ -600,13 +540,13 @@ export default function FintechPlatform() {
                         setAuthForm({ ...authForm, name: event.target.value })
                       }
                       required
-                      className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                      className="input"
+                      placeholder="Ava Merchant"
                     />
-                  </label>
+                  </Field>
                 ) : null}
 
-                <label className="block">
-                  <span className="mb-2 block text-sm font-medium text-foreground">Email</span>
+                <Field label="Email">
                   <input
                     type="email"
                     value={authForm.email}
@@ -614,12 +554,12 @@ export default function FintechPlatform() {
                       setAuthForm({ ...authForm, email: event.target.value })
                     }
                     required
-                    className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className="input"
+                    placeholder="merchant@company.com"
                   />
-                </label>
+                </Field>
 
-                <label className="block">
-                  <span className="mb-2 block text-sm font-medium text-foreground">Password</span>
+                <Field label="Password">
                   <input
                     type="password"
                     value={authForm.password}
@@ -627,31 +567,28 @@ export default function FintechPlatform() {
                       setAuthForm({ ...authForm, password: event.target.value })
                     }
                     required
-                    className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                    className="input"
+                    placeholder="••••••••"
                   />
-                </label>
+                </Field>
 
                 {authMode === 'register' ? (
                   <>
-                    <label className="block">
-                      <span className="mb-2 block text-sm font-medium text-foreground">Role</span>
+                    <Field label="Role">
                       <select
                         value={authForm.role}
                         onChange={(event) =>
                           setAuthForm({ ...authForm, role: event.target.value })
                         }
-                        className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                        className="input"
                       >
                         <option value="user">User</option>
                         <option value="admin">Admin</option>
                       </select>
-                    </label>
+                    </Field>
 
                     {authForm.role === 'admin' ? (
-                      <label className="block">
-                        <span className="mb-2 block text-sm font-medium text-foreground">
-                          Admin registration key
-                        </span>
+                      <Field label="Admin registration key">
                         <input
                           type="password"
                           value={authForm.adminRegistrationKey}
@@ -661,9 +598,10 @@ export default function FintechPlatform() {
                               adminRegistrationKey: event.target.value,
                             })
                           }
-                          className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                          className="input"
+                          placeholder="Admin key"
                         />
-                      </label>
+                      </Field>
                     ) : null}
                   </>
                 ) : null}
@@ -671,7 +609,7 @@ export default function FintechPlatform() {
                 <button
                   type="submit"
                   disabled={authSubmitting}
-                  className="w-full rounded-2xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="btn-primary w-full"
                 >
                   {authSubmitting
                     ? authMode === 'login'
@@ -686,10 +624,10 @@ export default function FintechPlatform() {
               <button
                 type="button"
                 onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}
-                className="mt-5 text-sm font-medium text-primary transition hover:text-primary/80"
+                className="mt-6 text-sm font-normal text-secondary transition hover:text-foreground"
               >
                 {authMode === 'login'
-                  ? 'Need a new account? Register here'
+                  ? 'Need an account? Register'
                   : 'Already have an account? Sign in'}
               </button>
             </div>
@@ -701,53 +639,39 @@ export default function FintechPlatform() {
 
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <div className="absolute inset-x-0 top-0 h-[32rem] bg-[radial-gradient(circle_at_top,_rgba(59,130,246,0.16),_transparent_38%),radial-gradient(circle_at_top_left,_rgba(34,197,94,0.14),_transparent_26%)] dark:bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.14),_transparent_38%),radial-gradient(circle_at_top_left,_rgba(16,185,129,0.1),_transparent_24%)]" />
-      <div className="relative mx-auto max-w-7xl px-5 py-6 sm:px-6 lg:px-8">
-        <header className="rounded-[30px] border border-border bg-card/85 p-5 shadow-soft backdrop-blur">
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
+      <div className="mx-auto max-w-7xl px-6 py-8 lg:px-8">
+        <header className="rounded-2xl border border-border bg-surface p-6">
+          <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
             <div>
-              <div className="inline-flex items-center gap-2 rounded-full border border-border bg-background/70 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.28em] text-muted-foreground">
-                Merchant Treasury Control
+              <div className="inline-flex rounded-full border border-border bg-card px-3 py-1 text-xs font-normal uppercase tracking-[0.2em] text-secondary">
+                Merchant Treasury OS
               </div>
-              <div className="mt-4 flex flex-wrap items-center gap-3">
+              <div className="mt-5 flex flex-wrap items-center gap-3">
                 <h1 className="text-3xl font-semibold tracking-tight text-foreground">
-                  {session.role === 'admin'
-                    ? 'Operations command center'
-                    : 'Merchant purchase workspace'}
+                  {session.role === 'admin' ? 'Operations dashboard' : 'Merchant workspace'}
                 </h1>
                 <RolePill role={session.role} />
               </div>
-              <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+              <p className="mt-3 text-sm font-normal text-secondary">
                 {session.role === 'admin'
-                  ? 'Monitor revenue, control inventory, resolve alerts, and keep purchase flows concurrency-safe.'
-                  : 'Browse inventory, place protected purchases, and track your transaction history in real time.'}
+                  ? 'Monitor inventory, payments, analytics, and low-stock alerts.'
+                  : 'Browse products, submit purchases, and review transaction history.'}
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="rounded-full border border-border bg-background/70 px-4 py-2 text-sm font-medium text-foreground transition hover:-translate-y-0.5"
-              >
-                {resolvedTheme === 'dark' ? 'Light mode' : 'Dark mode'}
-              </button>
-              <div className="rounded-full border border-border bg-background/70 px-4 py-2 text-sm text-foreground">
-                {session.name}
-                <span className="ml-2 text-muted-foreground">{session.email}</span>
+              <div className="rounded-xl border border-border bg-card px-4 py-3 text-sm font-normal text-foreground">
+                <span>{session.name}</span>
+                <span className="ml-2 text-secondary">{session.email}</span>
               </div>
               <button
                 type="button"
                 onClick={() => Promise.all([loadCoreData(session), loadTransactions(session)])}
-                className="rounded-full border border-border bg-background/70 px-4 py-2 text-sm font-medium text-foreground transition hover:-translate-y-0.5"
+                className="btn-secondary"
               >
                 Refresh
               </button>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background transition hover:-translate-y-0.5"
-              >
+              <button type="button" onClick={handleLogout} className="btn-secondary">
                 Sign out
               </button>
             </div>
@@ -759,11 +683,12 @@ export default function FintechPlatform() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`rounded-full px-4 py-2 text-sm font-medium transition ${
+                className={cn(
+                  'rounded-xl px-4 py-2 text-sm font-normal transition',
                   activeTab === tab.id
-                    ? 'bg-primary text-primary-foreground shadow-lg shadow-primary/20'
-                    : 'border border-border bg-background/70 text-muted-foreground hover:text-foreground'
-                }`}
+                    ? 'bg-foreground text-background'
+                    : 'border border-border bg-card text-secondary hover:text-foreground'
+                )}
               >
                 {tab.label}
               </button>
@@ -772,7 +697,7 @@ export default function FintechPlatform() {
         </header>
 
         {screenError ? (
-          <div className="mt-6 rounded-[24px] border border-rose-500/20 bg-rose-500/10 px-5 py-4 text-sm text-rose-700 dark:text-rose-200">
+          <div className="mt-6 rounded-2xl border border-error bg-surface px-5 py-4 text-sm font-normal text-error">
             {screenError}
           </div>
         ) : null}
@@ -782,49 +707,43 @@ export default function FintechPlatform() {
             {session.role === 'admin' ? (
               <>
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-                  <MetricCard
-                    label="Total revenue"
+                  <StatCard
+                    label="Revenue"
                     value={formatCurrency(analytics?.kpis?.totalRevenue || 0)}
-                    description="Successful transaction volume"
-                    tone="primary"
+                    detail="Successful payments"
                   />
-                  <MetricCard
+                  <StatCard
                     label="Transactions"
                     value={formatCompactNumber(analytics?.kpis?.totalTransactions || 0)}
-                    description="All recorded payment attempts"
+                    detail="All purchase attempts"
                   />
-                  <MetricCard
+                  <StatCard
                     label="Successful"
                     value={formatCompactNumber(analytics?.kpis?.successfulTransactions || 0)}
-                    description="Captured and applied purchases"
-                    tone="success"
+                    detail="Captured orders"
                   />
-                  <MetricCard
+                  <StatCard
                     label="Failed"
                     value={formatCompactNumber(analytics?.kpis?.failedTransactions || 0)}
-                    description="Declined or rolled-back attempts"
-                    tone="danger"
+                    detail="Declined attempts"
                   />
-                  <MetricCard
+                  <StatCard
                     label="Low stock"
                     value={formatCompactNumber(analytics?.kpis?.lowStockCount || 0)}
-                    description="Products requiring action"
-                    tone="warning"
+                    detail="Needs review"
                   />
                 </div>
 
-                <div className="grid gap-6 xl:grid-cols-[1.45fr_0.95fr]">
-                  <SurfaceCard
-                    eyebrow="Revenue overview"
-                    title="Last 7 days"
-                    description="Daily captured revenue with transaction count context."
+                <div className="grid gap-6 xl:grid-cols-[1.35fr_0.95fr]">
+                  <Panel
+                    title="Revenue overview"
+                    subtitle="Last 7 days of successful transaction activity"
                   >
                     <RevenueChart data={analytics?.dailyRevenue || []} />
-                  </SurfaceCard>
-                  <SurfaceCard
-                    eyebrow="Inventory health"
-                    title="Operational snapshot"
-                    description="Live coverage of products, active SKUs, and stock exposure."
+                  </Panel>
+                  <Panel
+                    title="Inventory summary"
+                    subtitle="Current operational snapshot"
                   >
                     <div className="grid gap-4 sm:grid-cols-2">
                       <MiniStat
@@ -836,7 +755,7 @@ export default function FintechPlatform() {
                         value={analytics?.inventorySummary?.activeProducts || 0}
                       />
                       <MiniStat
-                        label="Units on hand"
+                        label="Units"
                         value={analytics?.inventorySummary?.totalUnits || 0}
                       />
                       <MiniStat
@@ -844,80 +763,62 @@ export default function FintechPlatform() {
                         value={formatCurrency(analytics?.inventorySummary?.inventoryValue || 0)}
                       />
                     </div>
-                  </SurfaceCard>
+                  </Panel>
                 </div>
 
-                <div className="grid gap-6 xl:grid-cols-[1.25fr_0.75fr]">
-                  <SurfaceCard
-                    eyebrow="Recent transactions"
-                    title="Merchant activity"
-                    description="The most recent purchase attempts across all users."
+                <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
+                  <Panel
+                    title="Recent transactions"
+                    subtitle="Latest payment attempts across the platform"
                   >
                     <TransactionTable transactions={recentTransactions} isAdmin />
-                  </SurfaceCard>
-                  <SurfaceCard
-                    eyebrow="Top sellers"
-                    title="Best performing products"
-                    description="Products ranked by units sold and revenue contribution."
+                  </Panel>
+                  <Panel
+                    title="Top selling products"
+                    subtitle="Products ranked by completed volume"
                   >
                     <TopSellingList items={analytics?.topSellingProducts || []} />
-                  </SurfaceCard>
+                  </Panel>
                 </div>
-
-                <SurfaceCard
-                  eyebrow="Low-stock alerts"
-                  title="Action queue"
-                  description="Alerts generated from live inventory thresholds."
-                >
-                  <AlertList
-                    alerts={alerts}
-                    isLoading={loadingState.alerts}
-                    onUpdate={handleAlertStatus}
-                  />
-                </SurfaceCard>
               </>
             ) : (
               <>
                 <div className="grid gap-4 md:grid-cols-3">
-                  <MetricCard
-                    label="Successful purchases"
+                  <StatCard
+                    label="Completed"
                     value={userSuccessfulTransactions.length}
-                    description="Completed checkout attempts"
-                    tone="success"
+                    detail="Successful purchases"
                   />
-                  <MetricCard
-                    label="Failed purchases"
+                  <StatCard
+                    label="Failed"
                     value={userFailedTransactions.length}
-                    description="Declined or out-of-stock attempts"
-                    tone="danger"
+                    detail="Declined or rejected"
                   />
-                  <MetricCard
-                    label="Total spend"
+                  <StatCard
+                    label="Spend"
                     value={formatCurrency(personalSpend)}
-                    description="Captured mock payment volume"
-                    tone="primary"
+                    detail="Captured payment volume"
                   />
                 </div>
+
                 <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-                  <SurfaceCard
-                    eyebrow="Recent purchases"
-                    title="Your transaction feed"
-                    description="Track the most recent purchase outcomes and timestamps."
+                  <Panel
+                    title="Recent purchases"
+                    subtitle="Your latest transaction activity"
                   >
                     <TransactionTable transactions={recentTransactions} />
-                  </SurfaceCard>
-                  <SurfaceCard
-                    eyebrow="Ready to buy"
-                    title="Inventory availability"
-                    description="Product status across healthy, low-stock, and unavailable items."
+                  </Panel>
+                  <Panel
+                    title="Inventory state"
+                    subtitle="Availability across the catalog"
                   >
-                    <div className="grid gap-3">
+                    <div className="grid gap-4">
                       <MiniStat
                         label="Available products"
                         value={products.filter((product) => product.stock > 0).length}
                       />
                       <MiniStat
-                        label="Low-stock products"
+                        label="Low stock"
                         value={
                           products.filter((product) => getInventoryStatus(product) === 'low')
                             .length
@@ -928,7 +829,7 @@ export default function FintechPlatform() {
                         value={products.filter((product) => product.stock === 0).length}
                       />
                     </div>
-                  </SurfaceCard>
+                  </Panel>
                 </div>
               </>
             )}
@@ -941,10 +842,9 @@ export default function FintechPlatform() {
               onSubmit={handleCreateProduct}
               loading={loadingState.createProduct}
             />
-            <SurfaceCard
-              eyebrow="Inventory controls"
-              title="Stock, threshold, and listing management"
-              description="Adjust sellable stock, rebalance thresholds, and pause SKUs when needed."
+            <Panel
+              title="Inventory management"
+              subtitle="Update stock, thresholds, pricing, and product status"
             >
               <InventoryTable
                 products={products}
@@ -953,40 +853,42 @@ export default function FintechPlatform() {
                 onSave={handleInventorySave}
                 loadingId={loadingState.inventory}
               />
-            </SurfaceCard>
+            </Panel>
           </section>
         ) : null}
 
         {activeTab === 'catalog' ? (
           <section className="mt-6 space-y-6">
-            <div className="grid gap-6 lg:grid-cols-[1fr_3fr]">
-              <SurfaceCard
-                eyebrow="Purchase mode"
-                title="Mock processor controls"
-                description="Use automatic outcomes by default, or force specific payment states for demos."
+            <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+              <Panel
+                title="Purchase controls"
+                subtitle="Select payment simulation mode"
               >
                 <div className="space-y-3">
                   {[
-                    { value: 'auto', label: 'Auto', detail: 'Uses the configured mock failure rate.' },
-                    { value: 'success', label: 'Force success', detail: 'Always captures payment.' },
-                    { value: 'failed', label: 'Force failure', detail: 'Always returns a decline.' },
+                    { value: 'auto', label: 'Auto', description: 'Uses configured failure rate' },
+                    { value: 'success', label: 'Force success', description: 'Always succeed' },
+                    { value: 'failed', label: 'Force failure', description: 'Always decline' },
                   ].map((option) => (
                     <button
                       key={option.value}
                       type="button"
                       onClick={() => setPaymentMode(option.value)}
-                      className={`w-full rounded-2xl border px-4 py-3 text-left transition ${
+                      className={cn(
+                        'w-full rounded-2xl border px-4 py-4 text-left transition',
                         paymentMode === option.value
-                          ? 'border-primary bg-primary/10'
-                          : 'border-border bg-background/70'
-                      }`}
+                          ? 'border-foreground bg-card text-foreground'
+                          : 'border-border bg-surface text-secondary hover:text-foreground'
+                      )}
                     >
-                      <p className="text-sm font-semibold text-foreground">{option.label}</p>
-                      <p className="mt-1 text-sm text-muted-foreground">{option.detail}</p>
+                      <p className="text-sm font-semibold">{option.label}</p>
+                      <p className="mt-1 text-sm font-normal text-secondary">
+                        {option.description}
+                      </p>
                     </button>
                   ))}
                 </div>
-              </SurfaceCard>
+              </Panel>
 
               <ProductCatalog
                 products={products.filter((product) => product.isActive)}
@@ -1001,38 +903,43 @@ export default function FintechPlatform() {
 
         {activeTab === 'transactions' ? (
           <section className="mt-6 space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-[28px] border border-border bg-card/85 px-5 py-4 shadow-soft backdrop-blur">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.28em] text-muted-foreground">
-                  Transaction history
-                </p>
-                <h2 className="mt-2 text-2xl font-semibold text-foreground">
-                  {session.role === 'admin' ? 'All payment attempts' : 'Your purchase history'}
-                </h2>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {TRANSACTION_FILTERS.map((filter) => (
-                  <button
-                    key={filter}
-                    type="button"
-                    onClick={() => setTransactionFilter(filter)}
-                    className={`rounded-full px-4 py-2 text-sm font-medium transition ${
-                      transactionFilter === filter
-                        ? 'bg-primary text-primary-foreground'
-                        : 'border border-border bg-background/70 text-muted-foreground'
-                    }`}
-                  >
-                    {filter === 'all'
-                      ? 'All'
-                      : filter.charAt(0).toUpperCase() + filter.slice(1)}
-                  </button>
-                ))}
+            <div className="rounded-2xl border border-border bg-surface p-6">
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                <div>
+                  <h2 className="text-2xl font-semibold text-foreground">
+                    Transaction history
+                  </h2>
+                  <p className="mt-2 text-sm font-normal text-secondary">
+                    {session.role === 'admin'
+                      ? 'All payment attempts across the platform'
+                      : 'Your purchase history'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {TRANSACTION_FILTERS.map((filter) => (
+                    <button
+                      key={filter}
+                      type="button"
+                      onClick={() => setTransactionFilter(filter)}
+                      className={cn(
+                        'rounded-xl px-4 py-2 text-sm font-normal transition',
+                        transactionFilter === filter
+                          ? 'bg-foreground text-background'
+                          : 'border border-border bg-card text-secondary hover:text-foreground'
+                      )}
+                    >
+                      {filter === 'all'
+                        ? 'All'
+                        : filter.charAt(0).toUpperCase() + filter.slice(1)}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
-            <SurfaceCard
-              eyebrow="Detailed ledger"
-              title="Transaction timeline"
-              description="Status, amount, reference, and actor context in one table."
+
+            <Panel
+              title="Ledger"
+              subtitle="Status, amounts, references, and timestamps"
             >
               {loadingState.transactions ? (
                 <TableSkeleton />
@@ -1042,23 +949,19 @@ export default function FintechPlatform() {
                   isAdmin={session.role === 'admin'}
                 />
               )}
-            </SurfaceCard>
+            </Panel>
           </section>
         ) : null}
 
         {activeTab === 'alerts' && session.role === 'admin' ? (
           <section className="mt-6">
-            <SurfaceCard
-              eyebrow="Alert center"
-              title="Inventory exception management"
-              description="Review alerts, acknowledge them, or mark them resolved once stock has recovered."
-            >
+            <Panel title="Low-stock alerts" subtitle="Open issues that require attention">
               <AlertList
                 alerts={alerts}
                 isLoading={loadingState.alerts}
                 onUpdate={handleAlertStatus}
               />
-            </SurfaceCard>
+            </Panel>
           </section>
         ) : null}
 
@@ -1072,91 +975,81 @@ export default function FintechPlatform() {
   );
 }
 
-function ShowcaseCard({ eyebrow, title, description }) {
+function FeatureCard({ title, description }) {
   return (
-    <div className="rounded-[28px] border border-border bg-card/80 p-5 shadow-soft backdrop-blur">
-      <p className="text-xs font-semibold uppercase tracking-[0.28em] text-muted-foreground">
-        {eyebrow}
-      </p>
-      <h3 className="mt-3 text-3xl font-semibold text-foreground">{title}</h3>
-      <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+    <div className="rounded-2xl border border-border bg-card p-6">
+      <p className="text-lg font-semibold text-foreground">{title}</p>
+      <p className="mt-2 text-sm font-normal leading-6 text-secondary">{description}</p>
     </div>
   );
 }
 
-function SurfaceCard({ eyebrow, title, description, children }) {
+function Field({ label, children }) {
   return (
-    <div className="rounded-[30px] border border-border bg-card/85 p-6 shadow-soft backdrop-blur">
-      <div className="mb-5">
-        <p className="text-xs font-semibold uppercase tracking-[0.28em] text-muted-foreground">
-          {eyebrow}
-        </p>
-        <h3 className="mt-2 text-2xl font-semibold text-foreground">{title}</h3>
-        <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+    <label className="block">
+      <span className="mb-2 block text-sm font-normal text-secondary">{label}</span>
+      {children}
+    </label>
+  );
+}
+
+function Panel({ title, subtitle, children }) {
+  return (
+    <div className="rounded-2xl border border-border bg-surface p-6">
+      <div className="mb-6">
+        <h3 className="text-xl font-semibold text-foreground">{title}</h3>
+        <p className="mt-2 text-sm font-normal text-secondary">{subtitle}</p>
       </div>
       {children}
     </div>
   );
 }
 
-function MetricCard({ label, value, description, tone = 'default' }) {
-  const toneClasses =
-    tone === 'success'
-      ? 'from-emerald-500/20 to-emerald-500/5 border-emerald-500/20'
-      : tone === 'danger'
-        ? 'from-rose-500/20 to-rose-500/5 border-rose-500/20'
-        : tone === 'warning'
-          ? 'from-amber-500/20 to-amber-500/5 border-amber-500/20'
-          : tone === 'primary'
-            ? 'from-sky-500/20 to-sky-500/5 border-sky-500/20'
-            : 'from-card to-card border-border';
-
+function StatCard({ label, value, detail }) {
   return (
-    <div
-      className={`rounded-[28px] border bg-gradient-to-br p-5 shadow-soft ${toneClasses}`}
-    >
-      <p className="text-sm font-medium text-muted-foreground">{label}</p>
+    <div className="rounded-2xl border border-border bg-surface p-6">
+      <p className="text-sm font-normal text-secondary">{label}</p>
       <p className="mt-4 text-3xl font-semibold tracking-tight text-foreground">{value}</p>
-      <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+      <p className="mt-2 text-sm font-normal text-secondary">{detail}</p>
     </div>
   );
 }
 
 function MiniStat({ label, value }) {
   return (
-    <div className="rounded-2xl border border-border bg-background/70 p-4">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="mt-2 text-2xl font-semibold text-foreground">{value}</p>
+    <div className="rounded-2xl border border-border bg-card p-5">
+      <p className="text-sm font-normal text-secondary">{label}</p>
+      <p className="mt-3 text-2xl font-semibold text-foreground">{value}</p>
     </div>
   );
 }
 
 function RevenueChart({ data }) {
   if (!data.length) {
-    return <EmptyState title="No revenue yet" description="Successful transactions will animate this chart." />;
+    return <EmptyState title="No revenue data" description="Successful transactions will appear here." />;
   }
 
   const maxRevenue = Math.max(...data.map((item) => item.revenue), 1);
 
   return (
-    <div className="grid gap-6">
-      <div className="flex h-64 items-end gap-3 rounded-[26px] border border-border bg-background/70 p-5">
+    <div className="rounded-2xl border border-border bg-card p-5">
+      <div className="flex h-64 items-end gap-3">
         {data.map((item) => (
           <div key={item.label} className="flex flex-1 flex-col items-center gap-3">
-            <div className="relative flex h-full w-full items-end rounded-2xl bg-slate-200/70 p-2 dark:bg-slate-800/70">
+            <div className="flex h-full w-full items-end rounded-xl bg-surface p-2">
               <div
-                className="w-full rounded-xl bg-gradient-to-t from-primary to-emerald-400 shadow-lg shadow-primary/20 transition-all"
+                className="w-full rounded-lg bg-white"
                 style={{
-                  height: `${Math.max((item.revenue / maxRevenue) * 100, item.revenue > 0 ? 10 : 0)}%`,
+                  height: `${Math.max((item.revenue / maxRevenue) * 100, item.revenue > 0 ? 8 : 0)}%`,
                 }}
               />
             </div>
             <div className="text-center">
-              <p className="text-sm font-semibold text-foreground">
+              <p className="text-sm font-normal text-foreground">
                 {formatCurrency(item.revenue)}
               </p>
-              <p className="text-xs text-muted-foreground">
-                {item.label} • {item.count} txns
+              <p className="mt-1 text-xs font-normal text-secondary">
+                {item.label} · {item.count} txns
               </p>
             </div>
           </div>
@@ -1171,7 +1064,7 @@ function TopSellingList({ items }) {
     return (
       <EmptyState
         title="No completed sales"
-        description="Successful purchases will surface your top-selling products here."
+        description="Successful purchases will populate this list."
       />
     );
   }
@@ -1181,21 +1074,23 @@ function TopSellingList({ items }) {
       {items.map((item, index) => (
         <div
           key={item.productId || item.sku}
-          className="flex items-center justify-between rounded-2xl border border-border bg-background/70 px-4 py-4"
+          className="rounded-2xl border border-border bg-card p-5"
         >
-          <div>
-            <p className="text-sm font-semibold text-foreground">
-              {index + 1}. {item.name}
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {item.sku} • {item.category}
-            </p>
-          </div>
-          <div className="text-right">
-            <p className="text-sm font-semibold text-foreground">{item.unitsSold} units</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {formatCurrency(item.revenue)}
-            </p>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-foreground">
+                {index + 1}. {item.name}
+              </p>
+              <p className="mt-2 text-sm font-normal text-secondary">
+                {item.sku} · {item.category}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-sm font-semibold text-foreground">{item.unitsSold} units</p>
+              <p className="mt-2 text-sm font-normal text-secondary">
+                {formatCurrency(item.revenue)}
+              </p>
+            </div>
           </div>
         </div>
       ))}
@@ -1212,53 +1107,47 @@ function ProductCatalog({
 }) {
   if (!products.length) {
     return (
-      <SurfaceCard
-        eyebrow="Product catalog"
-        title="No active products"
-        description="Create inventory items to unlock customer purchasing."
-      >
+      <Panel title="Products" subtitle="No active products available">
         <EmptyState
           title="Catalog is empty"
-          description="Admin inventory entries appear here once they are created."
+          description="Products created by admins will appear here."
         />
-      </SurfaceCard>
+      </Panel>
     );
   }
 
   return (
-    <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {products.map((product) => {
         const status = getInventoryStatus(product);
 
         return (
-          <div
-            key={product._id}
-            className="rounded-[28px] border border-border bg-card/85 p-5 shadow-soft backdrop-blur"
-          >
-            <div className="flex items-start justify-between gap-3">
+          <div key={product._id} className="rounded-2xl border border-border bg-surface p-6">
+            <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.28em] text-muted-foreground">
+                <p className="text-xs font-normal uppercase tracking-[0.16em] text-secondary">
                   {product.category}
                 </p>
-                <h3 className="mt-3 text-xl font-semibold text-foreground">
-                  {product.name}
-                </h3>
-                <p className="mt-2 text-sm text-muted-foreground">{product.description}</p>
+                <h3 className="mt-3 text-xl font-semibold text-foreground">{product.name}</h3>
               </div>
               <InventoryBadge status={status} />
             </div>
 
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <p className="mt-4 min-h-[48px] text-sm font-normal leading-6 text-secondary">
+              {product.description || 'No description available.'}
+            </p>
+
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <MiniStat label="Price" value={formatCurrency(product.price)} />
               <MiniStat label="Stock" value={`${product.stock} units`} />
             </div>
 
-            <div className="mt-5 rounded-2xl border border-border bg-background/70 p-4">
-              <div className="flex items-center justify-between">
+            <div className="mt-5 rounded-2xl border border-border bg-card p-5">
+              <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-sm font-medium text-foreground">Quantity</p>
-                  <p className="text-xs text-muted-foreground">
-                    Threshold {product.lowStockThreshold} • SKU {product.sku}
+                  <p className="text-sm font-normal text-foreground">Quantity</p>
+                  <p className="mt-1 text-xs font-normal text-secondary">
+                    Threshold {product.lowStockThreshold} · SKU {product.sku}
                   </p>
                 </div>
                 <input
@@ -1272,14 +1161,15 @@ function ProductCatalog({
                       [product._id]: event.target.value,
                     }))
                   }
-                  className="w-24 rounded-xl border border-border bg-card px-3 py-2 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  className="input h-11 w-24 px-3 py-2"
                 />
               </div>
+
               <button
                 type="button"
                 disabled={product.stock === 0 || processingPurchases[product._id]}
                 onClick={() => onPurchase(product)}
-                className="mt-4 w-full rounded-2xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
+                className="btn-primary mt-4 w-full"
               >
                 {processingPurchases[product._id] ? 'Processing...' : 'Process purchase'}
               </button>
@@ -1296,27 +1186,27 @@ function InventoryTable({ products, drafts, onDraftChange, onSave, loadingId }) 
     return (
       <EmptyState
         title="No inventory records"
-        description="Use the product composer above to create the first product."
+        description="Create a product to start managing inventory."
       />
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-[24px] border border-border">
+    <div className="overflow-hidden rounded-2xl border border-border">
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y divide-border">
-          <thead className="bg-background/80">
-            <tr className="text-left text-xs uppercase tracking-[0.24em] text-muted-foreground">
-              <th className="px-4 py-4">Product</th>
-              <th className="px-4 py-4">Status</th>
-              <th className="px-4 py-4">Price</th>
-              <th className="px-4 py-4">Stock</th>
-              <th className="px-4 py-4">Threshold</th>
-              <th className="px-4 py-4">Active</th>
-              <th className="px-4 py-4">Action</th>
+          <thead className="bg-card">
+            <tr className="text-left text-xs uppercase tracking-[0.16em] text-secondary">
+              <th className="px-4 py-4 font-normal">Product</th>
+              <th className="px-4 py-4 font-normal">Status</th>
+              <th className="px-4 py-4 font-normal">Price</th>
+              <th className="px-4 py-4 font-normal">Stock</th>
+              <th className="px-4 py-4 font-normal">Threshold</th>
+              <th className="px-4 py-4 font-normal">Listed</th>
+              <th className="px-4 py-4 font-normal">Action</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border bg-card/50">
+          <tbody className="divide-y divide-border bg-surface">
             {products.map((product) => {
               const draft = drafts[product._id] || {
                 price: String(product.price),
@@ -1328,9 +1218,9 @@ function InventoryTable({ products, drafts, onDraftChange, onSave, loadingId }) 
               return (
                 <tr key={product._id}>
                   <td className="px-4 py-4 align-top">
-                    <p className="font-semibold text-foreground">{product.name}</p>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      {product.sku} • {product.category}
+                    <p className="text-sm font-semibold text-foreground">{product.name}</p>
+                    <p className="mt-1 text-sm font-normal text-secondary">
+                      {product.sku} · {product.category}
                     </p>
                   </td>
                   <td className="px-4 py-4 align-top">
@@ -1351,13 +1241,11 @@ function InventoryTable({ products, drafts, onDraftChange, onSave, loadingId }) 
                           },
                         }))
                       }
-                      className="w-28 rounded-xl border border-border bg-background/70 px-3 py-2 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                      className="input h-11 w-28 px-3 py-2"
                     />
                   </td>
                   <td className="px-4 py-4 align-top">
-                    <p className="mb-2 text-sm font-medium text-foreground">
-                      {product.stock} on hand
-                    </p>
+                    <p className="mb-2 text-sm font-normal text-foreground">{product.stock} on hand</p>
                     <input
                       type="number"
                       step="1"
@@ -1371,11 +1259,8 @@ function InventoryTable({ products, drafts, onDraftChange, onSave, loadingId }) 
                           },
                         }))
                       }
-                      className="w-28 rounded-xl border border-border bg-background/70 px-3 py-2 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                      className="input h-11 w-28 px-3 py-2"
                     />
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      Use positive values to restock and negative values to decrement.
-                    </p>
                   </td>
                   <td className="px-4 py-4 align-top">
                     <input
@@ -1392,11 +1277,11 @@ function InventoryTable({ products, drafts, onDraftChange, onSave, loadingId }) 
                           },
                         }))
                       }
-                      className="w-24 rounded-xl border border-border bg-background/70 px-3 py-2 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+                      className="input h-11 w-24 px-3 py-2"
                     />
                   </td>
                   <td className="px-4 py-4 align-top">
-                    <label className="inline-flex items-center gap-2 text-sm text-foreground">
+                    <label className="inline-flex items-center gap-2 text-sm font-normal text-secondary">
                       <input
                         type="checkbox"
                         checked={draft.isActive}
@@ -1409,9 +1294,9 @@ function InventoryTable({ products, drafts, onDraftChange, onSave, loadingId }) 
                             },
                           }))
                         }
-                        className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
+                        className="h-4 w-4 rounded border-border bg-card text-primary focus:ring-primary/25"
                       />
-                      Listed
+                      Active
                     </label>
                   </td>
                   <td className="px-4 py-4 align-top">
@@ -1419,7 +1304,7 @@ function InventoryTable({ products, drafts, onDraftChange, onSave, loadingId }) 
                       type="button"
                       onClick={() => onSave(product)}
                       disabled={loadingId === product._id}
-                      className="rounded-2xl bg-foreground px-4 py-2 text-sm font-semibold text-background transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
+                      className="btn-primary h-11 px-4 py-2"
                     >
                       {loadingId === product._id ? 'Saving...' : 'Save'}
                     </button>
@@ -1439,65 +1324,63 @@ function TransactionTable({ transactions, isAdmin = false }) {
     return (
       <EmptyState
         title="No transactions found"
-        description="Completed or failed purchase attempts will appear in this ledger."
+        description="Purchase attempts will appear in this panel."
       />
     );
   }
 
   return (
-    <div className="overflow-hidden rounded-[24px] border border-border">
+    <div className="overflow-hidden rounded-2xl border border-border">
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y divide-border">
-          <thead className="bg-background/80">
-            <tr className="text-left text-xs uppercase tracking-[0.24em] text-muted-foreground">
-              <th className="px-4 py-4">Reference</th>
-              <th className="px-4 py-4">Product</th>
-              {isAdmin ? <th className="px-4 py-4">User</th> : null}
-              <th className="px-4 py-4">Quantity</th>
-              <th className="px-4 py-4">Amount</th>
-              <th className="px-4 py-4">Status</th>
-              <th className="px-4 py-4">Time</th>
+          <thead className="bg-card">
+            <tr className="text-left text-xs uppercase tracking-[0.16em] text-secondary">
+              <th className="px-4 py-4 font-normal">Reference</th>
+              <th className="px-4 py-4 font-normal">Product</th>
+              {isAdmin ? <th className="px-4 py-4 font-normal">User</th> : null}
+              <th className="px-4 py-4 font-normal">Quantity</th>
+              <th className="px-4 py-4 font-normal">Amount</th>
+              <th className="px-4 py-4 font-normal">Status</th>
+              <th className="px-4 py-4 font-normal">Time</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-border bg-card/50">
+          <tbody className="divide-y divide-border bg-surface">
             {transactions.map((transaction) => (
               <tr key={transaction._id}>
                 <td className="px-4 py-4 align-top">
-                  <p className="font-mono text-xs text-foreground">
-                    {transaction.paymentReference}
-                  </p>
+                  <p className="font-mono text-xs text-foreground">{transaction.paymentReference}</p>
                   {transaction.failureReason ? (
-                    <p className="mt-1 text-xs text-rose-500">{transaction.failureReason}</p>
+                    <p className="mt-2 text-xs font-normal text-error">{transaction.failureReason}</p>
                   ) : null}
                 </td>
                 <td className="px-4 py-4 align-top">
-                  <p className="font-semibold text-foreground">
+                  <p className="text-sm font-semibold text-foreground">
                     {transaction.productId?.name || 'Archived product'}
                   </p>
-                  <p className="mt-1 text-sm text-muted-foreground">
+                  <p className="mt-1 text-sm font-normal text-secondary">
                     {transaction.productId?.sku || 'No SKU'}
                   </p>
                 </td>
                 {isAdmin ? (
                   <td className="px-4 py-4 align-top">
-                    <p className="font-medium text-foreground">
+                    <p className="text-sm font-normal text-foreground">
                       {transaction.userId?.name || 'Unknown user'}
                     </p>
-                    <p className="mt-1 text-sm text-muted-foreground">
+                    <p className="mt-1 text-sm font-normal text-secondary">
                       {transaction.userId?.email || 'No email'}
                     </p>
                   </td>
                 ) : null}
-                <td className="px-4 py-4 align-top text-sm text-foreground">
+                <td className="px-4 py-4 align-top text-sm font-normal text-foreground">
                   {transaction.quantity}
                 </td>
-                <td className="px-4 py-4 align-top text-sm font-semibold text-foreground">
+                <td className="px-4 py-4 align-top text-sm font-normal text-foreground">
                   {formatCurrency(transaction.amount)}
                 </td>
                 <td className="px-4 py-4 align-top">
                   <StatusBadge status={transaction.status} />
                 </td>
-                <td className="px-4 py-4 align-top text-sm text-muted-foreground">
+                <td className="px-4 py-4 align-top text-sm font-normal text-secondary">
                   {formatDate(transaction.createdAt)}
                 </td>
               </tr>
@@ -1514,49 +1397,52 @@ function AlertList({ alerts, isLoading, onUpdate }) {
     return (
       <EmptyState
         title="No active alerts"
-        description="When product stock falls below configured thresholds, alerts will appear here."
+        description="Low-stock alerts will appear here when inventory crosses thresholds."
       />
     );
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       {alerts.map((alert) => (
         <div
           key={alert._id}
-          className="flex flex-col gap-4 rounded-2xl border border-border bg-background/70 p-4 lg:flex-row lg:items-center lg:justify-between"
+          className="rounded-2xl border border-border bg-card p-6"
         >
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge status={alert.status} />
-              <InventoryBadge status={alert.severity === 'high' ? 'out' : 'low'} />
+          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <StatusBadge status={alert.status} />
+                <InventoryBadge status={alert.severity === 'high' ? 'out' : 'low'} />
+              </div>
+              <h4 className="mt-4 text-lg font-semibold text-foreground">{alert.title}</h4>
+              <p className="mt-2 text-sm font-normal leading-6 text-secondary">{alert.message}</p>
+              {alert.productId ? (
+                <p className="mt-3 text-xs font-normal text-secondary">
+                  {alert.productId.name} · {alert.productId.sku} · {alert.currentStock} current /
+                  {alert.threshold} threshold
+                </p>
+              ) : null}
             </div>
-            <h4 className="mt-3 text-lg font-semibold text-foreground">{alert.title}</h4>
-            <p className="mt-2 text-sm text-muted-foreground">{alert.message}</p>
-            {alert.productId ? (
-              <p className="mt-2 text-xs text-muted-foreground">
-                {alert.productId.name} • {alert.productId.sku} • {alert.currentStock} current /
-                {alert.threshold} threshold
-              </p>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={isLoading === alert._id}
-              onClick={() => onUpdate(alert._id, 'read')}
-              className="rounded-full border border-border bg-card px-4 py-2 text-sm font-medium text-foreground transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              Mark read
-            </button>
-            <button
-              type="button"
-              disabled={isLoading === alert._id}
-              onClick={() => onUpdate(alert._id, 'resolved')}
-              className="rounded-full bg-foreground px-4 py-2 text-sm font-semibold text-background transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              Resolve
-            </button>
+
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={isLoading === alert._id}
+                onClick={() => onUpdate(alert._id, 'read')}
+                className="btn-secondary"
+              >
+                Mark read
+              </button>
+              <button
+                type="button"
+                disabled={isLoading === alert._id}
+                onClick={() => onUpdate(alert._id, 'resolved')}
+                className="btn-primary"
+              >
+                Resolve
+              </button>
+            </div>
           </div>
         </div>
       ))}
@@ -1566,13 +1452,10 @@ function AlertList({ alerts, isLoading, onUpdate }) {
 
 function TableSkeleton() {
   return (
-    <div className="rounded-[28px] border border-border bg-card/85 p-6 shadow-soft backdrop-blur">
-      <div className="animate-pulse space-y-4">
+    <div className="rounded-2xl border border-border bg-surface p-6">
+      <div className="space-y-4 animate-pulse">
         {Array.from({ length: 5 }).map((_, index) => (
-          <div
-            key={index}
-            className="h-16 rounded-2xl bg-slate-200/70 dark:bg-slate-800/70"
-          />
+          <div key={index} className="h-16 rounded-2xl bg-card" />
         ))}
       </div>
     </div>
@@ -1581,45 +1464,45 @@ function TableSkeleton() {
 
 function EmptyState({ title, description }) {
   return (
-    <div className="rounded-[24px] border border-dashed border-border bg-background/60 px-6 py-10 text-center">
+    <div className="rounded-2xl border border-border bg-card px-6 py-10 text-center">
       <p className="text-lg font-semibold text-foreground">{title}</p>
-      <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+      <p className="mt-2 text-sm font-normal text-secondary">{description}</p>
     </div>
   );
 }
 
 function StatusBadge({ status }) {
-  const palette =
+  const classes =
     status === 'success'
-      ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+      ? 'border-primary/30 text-primary'
       : status === 'failed'
-        ? 'border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-300'
+        ? 'border-error/30 text-error'
         : status === 'pending'
-          ? 'border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+          ? 'border-border text-secondary'
           : status === 'resolved'
-            ? 'border-sky-500/20 bg-sky-500/10 text-sky-600 dark:text-sky-300'
-            : 'border-border bg-background/70 text-foreground';
+            ? 'border-border text-foreground'
+            : 'border-border text-secondary';
 
   return (
-    <span className={`rounded-full border px-3 py-1 text-xs font-semibold capitalize ${palette}`}>
+    <span className={cn('rounded-full border bg-surface px-3 py-1 text-xs font-normal capitalize', classes)}>
       {status}
     </span>
   );
 }
 
 function InventoryBadge({ status }) {
-  const palette =
+  const classes =
     status === 'healthy'
-      ? 'border-emerald-500/20 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
+      ? 'border-primary/30 text-primary'
       : status === 'low'
-        ? 'border-amber-500/20 bg-amber-500/10 text-amber-600 dark:text-amber-300'
-        : 'border-rose-500/20 bg-rose-500/10 text-rose-600 dark:text-rose-300';
+        ? 'border-border text-secondary'
+        : 'border-error/30 text-error';
 
   const label =
     status === 'healthy' ? 'Healthy' : status === 'low' ? 'Low stock' : 'Out of stock';
 
   return (
-    <span className={`rounded-full border px-3 py-1 text-xs font-semibold ${palette}`}>
+    <span className={cn('rounded-full border bg-card px-3 py-1 text-xs font-normal', classes)}>
       {label}
     </span>
   );
@@ -1627,7 +1510,7 @@ function InventoryBadge({ status }) {
 
 function RolePill({ role }) {
   return (
-    <span className="rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.18em] text-primary">
+    <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-normal uppercase tracking-[0.16em] text-secondary">
       {role}
     </span>
   );

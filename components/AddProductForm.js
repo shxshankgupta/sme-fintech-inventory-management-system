@@ -27,8 +27,9 @@ export default function AddProductForm({ onSubmit, loading }) {
     ...INITIAL_FORM,
   });
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+
     try {
       await onSubmit({
         name: formData.name.trim(),
@@ -46,48 +47,46 @@ export default function AddProductForm({ onSubmit, loading }) {
   };
 
   return (
-    <div className="rounded-[28px] border border-border/70 bg-card/85 p-6 shadow-soft backdrop-blur">
-      <div className="mb-5 flex items-start justify-between gap-4">
+    <div className="rounded-2xl border border-border bg-surface p-6">
+      <div className="mb-6 flex items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-muted-foreground">
-            Product Composer
-          </p>
-          <h3 className="mt-2 text-xl font-semibold text-foreground">
-            Create a new inventory asset
+          <p className="text-sm font-normal text-secondary">Product composer</p>
+          <h3 className="mt-2 text-2xl font-semibold text-foreground">
+            Create product
           </h3>
         </div>
-        <div className="rounded-full border border-emerald-500/20 bg-emerald-500/10 px-3 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-300">
-          Admin only
-        </div>
+        <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-normal text-secondary">
+          Admin
+        </span>
       </div>
 
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <label className="lg:col-span-4">
-          <span className="mb-2 block text-sm font-medium text-foreground">Product name</span>
+      <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 xl:grid-cols-12">
+        <label className="xl:col-span-4">
+          <span className="mb-2 block text-sm font-normal text-secondary">Product name</span>
           <input
             type="text"
             placeholder="NextPay POS Terminal"
             value={formData.name}
             onChange={(event) => setFormData({ ...formData, name: event.target.value })}
             required
-            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="input"
           />
         </label>
 
-        <label className="lg:col-span-2">
-          <span className="mb-2 block text-sm font-medium text-foreground">SKU</span>
+        <label className="xl:col-span-2">
+          <span className="mb-2 block text-sm font-normal text-secondary">SKU</span>
           <input
             type="text"
             placeholder="POS-001"
             value={formData.sku}
             onChange={(event) => setFormData({ ...formData, sku: event.target.value })}
             required
-            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm uppercase text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="input uppercase"
           />
         </label>
 
-        <label className="lg:col-span-2">
-          <span className="mb-2 block text-sm font-medium text-foreground">Price</span>
+        <label className="xl:col-span-2">
+          <span className="mb-2 block text-sm font-normal text-secondary">Price</span>
           <input
             type="number"
             min="0.01"
@@ -95,12 +94,12 @@ export default function AddProductForm({ onSubmit, loading }) {
             value={formData.price}
             onChange={(event) => setFormData({ ...formData, price: event.target.value })}
             required
-            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="input"
           />
         </label>
 
-        <label className="lg:col-span-2">
-          <span className="mb-2 block text-sm font-medium text-foreground">Stock</span>
+        <label className="xl:col-span-2">
+          <span className="mb-2 block text-sm font-normal text-secondary">Stock</span>
           <input
             type="number"
             min="0"
@@ -108,12 +107,12 @@ export default function AddProductForm({ onSubmit, loading }) {
             value={formData.stock}
             onChange={(event) => setFormData({ ...formData, stock: event.target.value })}
             required
-            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="input"
           />
         </label>
 
-        <label className="lg:col-span-2">
-          <span className="mb-2 block text-sm font-medium text-foreground">Threshold</span>
+        <label className="xl:col-span-2">
+          <span className="mb-2 block text-sm font-normal text-secondary">Threshold</span>
           <input
             type="number"
             min="0"
@@ -123,16 +122,16 @@ export default function AddProductForm({ onSubmit, loading }) {
               setFormData({ ...formData, lowStockThreshold: event.target.value })
             }
             required
-            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="input"
           />
         </label>
 
-        <label className="lg:col-span-3">
-          <span className="mb-2 block text-sm font-medium text-foreground">Category</span>
+        <label className="xl:col-span-3">
+          <span className="mb-2 block text-sm font-normal text-secondary">Category</span>
           <select
             value={formData.category}
             onChange={(event) => setFormData({ ...formData, category: event.target.value })}
-            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="input"
           >
             {CATEGORY_OPTIONS.map((option) => (
               <option key={option}>{option}</option>
@@ -140,26 +139,22 @@ export default function AddProductForm({ onSubmit, loading }) {
           </select>
         </label>
 
-        <label className="lg:col-span-7">
-          <span className="mb-2 block text-sm font-medium text-foreground">Description</span>
+        <label className="xl:col-span-7">
+          <span className="mb-2 block text-sm font-normal text-secondary">Description</span>
           <input
             type="text"
-            placeholder="Compact card-present device for SME checkout counters."
+            placeholder="Compact card-present device for SME counters."
             value={formData.description}
             onChange={(event) =>
               setFormData({ ...formData, description: event.target.value })
             }
-            className="w-full rounded-2xl border border-border bg-background/70 px-4 py-3 text-sm text-foreground outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+            className="input"
           />
         </label>
 
-        <div className="flex items-end lg:col-span-2">
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full rounded-2xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:translate-y-[-1px] hover:shadow-xl hover:shadow-primary/30 disabled:cursor-not-allowed disabled:opacity-60"
-          >
-            {loading ? 'Creating...' : 'Create Product'}
+        <div className="flex items-end xl:col-span-2">
+          <button type="submit" disabled={loading} className="btn-primary w-full">
+            {loading ? 'Creating...' : 'Create product'}
           </button>
         </div>
       </form>

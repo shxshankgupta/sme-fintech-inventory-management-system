@@ -3,27 +3,31 @@
 @tailwind utilities;
 
 :root {
-  --background: 244 247 251;
-  --foreground: 15 23 42;
-  --card: 255 255 255;
-  --border: 203 213 225;
-  --muted: 100 116 139;
-  --primary: 14 116 144;
-  --primary-foreground: 248 250 252;
+  --background: 0 0 0;
+  --surface: 10 10 10;
+  --card: 18 18 18;
+  --border: 31 31 31;
+  --foreground: 255 255 255;
+  --secondary: 161 161 170;
+  --primary: 34 197 94;
+  --primary-foreground: 0 0 0;
+  --error: 239 68 68;
 }
 
 .dark {
-  --background: 2 6 23;
-  --foreground: 241 245 249;
-  --card: 15 23 42;
-  --border: 51 65 85;
-  --muted: 148 163 184;
+  --background: 0 0 0;
+  --surface: 10 10 10;
+  --card: 18 18 18;
+  --border: 31 31 31;
+  --foreground: 255 255 255;
+  --secondary: 161 161 170;
   --primary: 34 197 94;
-  --primary-foreground: 2 6 23;
+  --primary-foreground: 0 0 0;
+  --error: 239 68 68;
 }
 
 html {
-  color-scheme: light;
+  color-scheme: dark;
 }
 
 html.dark {
@@ -32,18 +36,61 @@ html.dark {
 
 body {
   min-height: 100vh;
-  background: rgb(var(--background));
+  background-color: rgb(var(--background));
   color: rgb(var(--foreground));
   font-family: var(--font-geist-sans), sans-serif;
+  font-weight: 400;
 }
 
 * {
   border-color: rgb(var(--border));
 }
 
+::selection {
+  background-color: rgba(255, 255, 255, 0.14);
+  color: rgb(var(--foreground));
+}
+
+@layer base {
+  input,
+  select,
+  textarea {
+    background-color: rgb(var(--surface));
+    color: rgb(var(--foreground));
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: rgb(var(--secondary));
+  }
+}
+
+@layer components {
+  .input {
+    @apply h-12 w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm font-normal text-foreground outline-none transition;
+  }
+
+  .input:focus {
+    border-color: rgba(34, 197, 94, 0.6);
+    box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.12);
+  }
+
+  .btn-primary {
+    @apply inline-flex items-center justify-center rounded-xl bg-primary px-4 py-3 text-sm font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center rounded-xl border border-border bg-card px-4 py-3 text-sm font-normal text-foreground transition hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+}
+
 @layer utilities {
   .bg-background {
     background-color: rgb(var(--background));
+  }
+
+  .bg-surface {
+    background-color: rgb(var(--surface));
   }
 
   .bg-card {
@@ -58,8 +105,8 @@ body {
     color: rgb(var(--foreground));
   }
 
-  .text-muted-foreground {
-    color: rgb(var(--muted));
+  .text-secondary {
+    color: rgb(var(--secondary));
   }
 
   .bg-primary {
@@ -74,11 +121,11 @@ body {
     color: rgb(var(--primary-foreground));
   }
 
-  .shadow-soft {
-    box-shadow: 0 24px 60px rgba(15, 23, 42, 0.08);
+  .border-error {
+    border-color: rgb(var(--error));
   }
 
-  .dark .shadow-soft {
-    box-shadow: 0 24px 60px rgba(2, 6, 23, 0.45);
+  .text-error {
+    color: rgb(var(--error));
   }
 }
