@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import AddProductForm from '@/components/AddProductForm';
+import ReportsPanel from '@/components/stockpilot/ReportsPanel';
+import ThemeToggle from '@/components/stockpilot/ThemeToggle';
 import { useToast } from '@/components/providers/ToastProvider';
 
-const AUTH_INITIAL_STATE = {
+const AUTH_INITIAL = {
   name: '',
   email: '',
   password: '',
@@ -12,7 +14,7 @@ const AUTH_INITIAL_STATE = {
   adminRegistrationKey: '',
 };
 
-const PERSONAL_TABS = [
+const USER_TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'catalog', label: 'Products' },
   { id: 'transactions', label: 'Transactions' },
@@ -21,12 +23,12 @@ const PERSONAL_TABS = [
 const ADMIN_TABS = [
   { id: 'overview', label: 'Overview' },
   { id: 'inventory', label: 'Inventory' },
+  { id: 'orders', label: 'Purchase orders' },
+  { id: 'reports', label: 'Reports' },
   { id: 'catalog', label: 'Products' },
   { id: 'transactions', label: 'Transactions' },
   { id: 'alerts', label: 'Alerts' },
 ];
-
-const TRANSACTION_FILTERS = ['all', 'success', 'failed', 'pending'];
 
 function formatCurrency(value) {
   return new Intl.NumberFormat('en-US', {
@@ -36,182 +38,129 @@ function formatCurrency(value) {
   }).format(value || 0);
 }
 
-function formatCompactNumber(value) {
-  return new Intl.NumberFormat('en-US', {
-    notation: 'compact',
-    maximumFractionDigits: 1,
-  }).format(value || 0);
-}
-
 function formatDate(value) {
-  if (!value) {
-    return 'N/A';
-  }
-
+  if (!value) return 'Not set';
   return new Intl.DateTimeFormat('en-US', {
     month: 'short',
     day: 'numeric',
+    year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
   }).format(new Date(value));
 }
 
-function createPaymentReference() {
+function paymentReference() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) {
-    return `PAY-${crypto.randomUUID()}`;
+    return `SALE-${crypto.randomUUID()}`;
   }
 
-  return `PAY-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+  return `SALE-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
 }
 
-async function requestJson(url, options = {}) {
-  const headers = { ...(options.headers || {}) };
-
-  if (options.body && !headers['Content-Type']) {
-    headers['Content-Type'] = 'application/json';
-  }
-
-  const response = await fetch(url, {
-    cache: 'no-store',
-    ...options,
-    headers,
-  });
-
-  let payload = {};
-
-  try {
-    payload = await response.json();
-  } catch (error) {
-    payload = {};
-  }
-
-  if (!response.ok) {
-    const requestError = new Error(payload.error || 'Request failed');
-    requestError.status = response.status;
-    requestError.details = payload.details;
-    requestError.payload = payload.data;
-    throw requestError;
-  }
-
-  return payload.data;
-}
-
-function getInventoryStatus(product) {
-  if (product.stock === 0) {
-    return 'out';
-  }
-
-  if (product.stock < product.lowStockThreshold) {
-    return 'low';
-  }
-
-  return 'healthy';
+function stockStatus(product) {
+  if (product.stock === 0) return { label: 'Out of stock', tone: 'danger' };
+  if (product.stock < product.lowStockThreshold) return { label: 'Low stock', tone: 'warning' };
+  return { label: 'Healthy stock', tone: 'success' };
 }
 
 function cn(...values) {
   return values.filter(Boolean).join(' ');
 }
 
+async function api(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body && !(options.body instanceof FormData) && !headers['Content-Type']) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const response = await fetch(url, { cache: 'no-store', ...options, headers });
+  const payload = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const error = new Error(payload.error || 'Request failed');
+    error.status = response.status;
+    error.data = payload.data;
+    throw error;
+  }
+
+  return payload.data;
+}
+
 export default function FintechPlatform() {
   const { pushToast } = useToast();
-
-  const [session, setSession] = useState(null);
+  const [user, setUser] = useState(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [authMode, setAuthMode] = useState('login');
-  const [authForm, setAuthForm] = useState(AUTH_INITIAL_STATE);
-  const [authSubmitting, setAuthSubmitting] = useState(false);
-
+  const [authForm, setAuthForm] = useState(AUTH_INITIAL);
+  const [authLoading, setAuthLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('overview');
-  const [transactionFilter, setTransactionFilter] = useState('all');
-  const [paymentMode, setPaymentMode] = useState('auto');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const [products, setProducts] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [analytics, setAnalytics] = useState(null);
+  const [reports, setReports] = useState(null);
   const [alerts, setAlerts] = useState([]);
-  const [inventoryDrafts, setInventoryDrafts] = useState({});
-  const [purchaseQuantities, setPurchaseQuantities] = useState({});
+  const [purchaseOrders, setPurchaseOrders] = useState([]);
+  const [stockLogs, setStockLogs] = useState([]);
+  const [selectedProductId, setSelectedProductId] = useState('');
 
-  const [loadingState, setLoadingState] = useState({
-    core: false,
-    transactions: false,
-    createProduct: false,
-    inventory: '',
-    alerts: '',
-  });
-  const [processingPurchases, setProcessingPurchases] = useState({});
-  const [screenError, setScreenError] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResult, setSearchResult] = useState(null);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [productBusy, setProductBusy] = useState(false);
+  const [importBusy, setImportBusy] = useState(false);
+  const [purchaseBusy, setPurchaseBusy] = useState({});
+  const [orderBusy, setOrderBusy] = useState('');
+  const [transactionFilter, setTransactionFilter] = useState('all');
+  const [quantities, setQuantities] = useState({});
+  const [adjustments, setAdjustments] = useState({});
+  const [poForm, setPoForm] = useState({ supplierName: '', notes: '', lineItems: [] });
+  const [poLine, setPoLine] = useState({ productId: '', quantity: '1', unitCost: '' });
 
-  const loadSession = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) {
-      setSessionLoading(true);
-    }
+  const isAdmin = user?.role === 'admin';
+  const simulationEnabled = process.env.NEXT_PUBLIC_ENABLE_PAYMENT_SIMULATION === 'true';
 
+  const loadSession = useCallback(async () => {
+    setSessionLoading(true);
     try {
-      const data = await requestJson('/api/auth/me');
-      setSession(data.user);
+      const data = await api('/api/auth/me');
+      setUser(data.user);
       setActiveTab(data.user.role === 'admin' ? 'overview' : 'catalog');
-    } catch (error) {
-      setSession(null);
+    } catch (requestError) {
+      setUser(null);
     } finally {
-      if (!silent) {
-        setSessionLoading(false);
-      }
+      setSessionLoading(false);
     }
   }, []);
 
-  const loadCoreData = useCallback(async (currentUser) => {
-    if (!currentUser) {
-      return;
-    }
-
-    setLoadingState((currentState) => ({ ...currentState, core: true }));
-    setScreenError('');
+  const loadData = useCallback(async (currentUser) => {
+    if (!currentUser) return;
+    setLoading(true);
+    setError('');
 
     try {
-      const requests = [requestJson('/api/products')];
+      const requests = [api('/api/products'), api('/api/transactions?limit=30')];
 
       if (currentUser.role === 'admin') {
-        requests.push(requestJson('/api/analytics'));
-        requests.push(requestJson('/api/alerts?limit=12'));
+        requests.push(api('/api/analytics'));
+        requests.push(api('/api/reports/summary'));
+        requests.push(api('/api/alerts?limit=20'));
+        requests.push(api('/api/purchase-orders'));
       }
 
-      const [productsResponse, analyticsResponse, alertsResponse] = await Promise.all(requests);
-
-      setProducts(productsResponse.items || []);
-      setAnalytics(analyticsResponse || null);
-      setAlerts(alertsResponse?.items || analyticsResponse?.alerts || []);
-      setInventoryDrafts({});
-      setPurchaseQuantities({});
-    } catch (error) {
-      setScreenError(error.message || 'Unable to load dashboard data');
+      const [productData, transactionData, analyticsData, reportData, alertData, orderData] = await Promise.all(requests);
+      setProducts(productData.items || []);
+      setTransactions(transactionData.items || []);
+      setAnalytics(analyticsData || null);
+      setReports(reportData || null);
+      setAlerts(alertData?.items || []);
+      setPurchaseOrders(orderData?.items || []);
+    } catch (requestError) {
+      setError(requestError.message || 'Unable to load StockPilot data.');
     } finally {
-      setLoadingState((currentState) => ({ ...currentState, core: false }));
-    }
-  }, []);
-
-  const loadTransactions = useCallback(async (currentUser, nextFilter = 'all') => {
-    if (!currentUser) {
-      return;
-    }
-
-    setLoadingState((currentState) => ({ ...currentState, transactions: true }));
-
-    try {
-      const search = new URLSearchParams();
-
-      if (nextFilter !== 'all') {
-        search.set('status', nextFilter);
-      }
-
-      search.set('limit', currentUser.role === 'admin' ? '20' : '12');
-
-      const data = await requestJson(`/api/transactions?${search.toString()}`);
-      setTransactions(data.items || []);
-    } catch (error) {
-      setScreenError(error.message || 'Unable to load transactions');
-    } finally {
-      setLoadingState((currentState) => ({ ...currentState, transactions: false }));
+      setLoading(false);
     }
   }, []);
 
@@ -220,1298 +169,486 @@ export default function FintechPlatform() {
   }, [loadSession]);
 
   useEffect(() => {
-    if (!session?._id) {
-      return;
-    }
+    if (user?._id) loadData(user);
+  }, [loadData, user]);
 
-    loadCoreData(session);
-  }, [loadCoreData, session]);
-
-  useEffect(() => {
-    if (!session?._id) {
-      return;
-    }
-
-    loadTransactions(session, transactionFilter);
-  }, [loadTransactions, session, transactionFilter]);
-
-  async function handleAuthSubmit(event) {
+  async function submitAuth(event) {
     event.preventDefault();
-    setAuthSubmitting(true);
+    setAuthLoading(true);
 
     try {
-      const endpoint = authMode === 'login' ? '/api/auth/login' : '/api/auth/register';
-      const payload =
-        authMode === 'login'
-          ? {
-              email: authForm.email,
-              password: authForm.password,
-            }
-          : {
-              name: authForm.name,
-              email: authForm.email,
-              password: authForm.password,
-              role: authForm.role,
-              adminRegistrationKey: authForm.adminRegistrationKey || undefined,
-            };
-
-      const data = await requestJson(endpoint, {
+      const isLogin = authMode === 'login';
+      const payload = isLogin
+        ? { email: authForm.email, password: authForm.password }
+        : {
+            name: authForm.name,
+            email: authForm.email,
+            password: authForm.password,
+            role: authForm.role,
+            adminRegistrationKey: authForm.adminRegistrationKey || undefined,
+          };
+      const data = await api(isLogin ? '/api/auth/login' : '/api/auth/register', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
-
-      setSession(data.user);
-      setAuthForm(AUTH_INITIAL_STATE);
+      setUser(data.user);
       setActiveTab(data.user.role === 'admin' ? 'overview' : 'catalog');
-      pushToast({
-        title: authMode === 'login' ? 'Signed in' : 'Account created',
-        description: `Welcome ${data.user.name}`,
-        tone: 'success',
-      });
-    } catch (error) {
-      pushToast({
-        title: 'Authentication failed',
-        description: error.message,
-        tone: 'error',
-      });
+      setAuthForm(AUTH_INITIAL);
+      pushToast({ title: isLogin ? 'Welcome back' : 'Account created', tone: 'success' });
+    } catch (requestError) {
+      pushToast({ title: 'Could not continue', description: requestError.message, tone: 'error' });
     } finally {
-      setAuthSubmitting(false);
+      setAuthLoading(false);
       setSessionLoading(false);
     }
   }
 
-  async function handleLogout() {
-    await requestJson('/api/auth/logout', { method: 'POST' });
-    setSession(null);
-    setProducts([]);
-    setTransactions([]);
-    setAnalytics(null);
-    setAlerts([]);
-    setScreenError('');
-    pushToast({
-      title: 'Signed out',
-      description: 'Session cleared successfully',
-      tone: 'success',
-    });
+  async function signOut() {
+    try {
+      await api('/api/auth/logout', { method: 'POST' });
+    } finally {
+      setUser(null);
+      setProducts([]);
+      setTransactions([]);
+      setReports(null);
+      setAnalytics(null);
+      setAlerts([]);
+      setPurchaseOrders([]);
+      setSearchResult(null);
+    }
   }
 
-  async function handleCreateProduct(payload) {
-    setLoadingState((currentState) => ({ ...currentState, createProduct: true }));
-
+  async function createProduct(payload) {
+    setProductBusy(true);
     try {
-      await requestJson('/api/products', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
+      await api('/api/products', { method: 'POST', body: JSON.stringify(payload) });
+      pushToast({ title: 'Product created', description: `${payload.name} was added to inventory.`, tone: 'success' });
+      await loadData(user);
+    } catch (requestError) {
+      pushToast({ title: 'Product creation failed', description: requestError.message, tone: 'error' });
+      throw requestError;
+    } finally {
+      setProductBusy(false);
+    }
+  }
 
+  async function importCsv(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setImportBusy(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      const data = await api('/api/products/import', { method: 'POST', body: formData });
       pushToast({
-        title: 'Product created',
-        description: `${payload.name} is now available`,
+        title: `${data.inserted} products imported`,
+        description: data.skipped ? `${data.skipped} rows were skipped.` : 'All rows were imported.',
         tone: 'success',
       });
-      await Promise.all([loadCoreData(session), loadTransactions(session, transactionFilter)]);
-    } catch (error) {
-      pushToast({
-        title: 'Product creation failed',
-        description: error.message,
-        tone: 'error',
-      });
-      throw error;
+      await loadData(user);
+    } catch (requestError) {
+      pushToast({ title: 'CSV import failed', description: requestError.message, tone: 'error' });
     } finally {
-      setLoadingState((currentState) => ({ ...currentState, createProduct: false }));
+      event.target.value = '';
+      setImportBusy(false);
     }
   }
 
-  async function handleInventorySave(product) {
-    const draft = inventoryDrafts[product._id] || {};
-    const payload = {};
-
-    if (draft.price !== undefined && Number(draft.price) !== Number(product.price)) {
-      payload.price = Number(draft.price);
-    }
-
-    if (
-      draft.lowStockThreshold !== undefined &&
-      Number(draft.lowStockThreshold) !== Number(product.lowStockThreshold)
-    ) {
-      payload.lowStockThreshold = Number(draft.lowStockThreshold);
-    }
-
-    if (draft.isActive !== undefined && draft.isActive !== product.isActive) {
-      payload.isActive = draft.isActive;
-    }
-
-    if (draft.stockAdjustment !== undefined && Number(draft.stockAdjustment) !== 0) {
-      payload.stockAdjustment = Number(draft.stockAdjustment);
-    }
-
-    if (Object.keys(payload).length === 0) {
-      pushToast({
-        title: 'No changes to save',
-        description: product.name,
-      });
+  async function adjustStock(product) {
+    const adjustment = Number(adjustments[product._id] || 0);
+    if (!Number.isInteger(adjustment) || adjustment === 0) {
+      pushToast({ title: 'Enter a non-zero stock adjustment', tone: 'error' });
       return;
     }
 
-    setLoadingState((currentState) => ({ ...currentState, inventory: product._id }));
-
+    setProductBusy(true);
     try {
-      await requestJson(`/api/products/${product._id}`, {
+      await api(`/api/products/${product._id}`, {
         method: 'PATCH',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ stockAdjustment: adjustment }),
       });
-      pushToast({
-        title: 'Inventory updated',
-        description: product.name,
-        tone: 'success',
-      });
-      await loadCoreData(session);
-    } catch (error) {
-      pushToast({
-        title: 'Inventory update failed',
-        description: error.message,
-        tone: 'error',
-      });
+      setAdjustments((current) => ({ ...current, [product._id]: '' }));
+      pushToast({ title: 'Stock adjusted', description: `${product.name} was updated.`, tone: 'success' });
+      await loadData(user);
+      if (selectedProductId === product._id) await loadStockLogs(product._id);
+    } catch (requestError) {
+      pushToast({ title: 'Stock adjustment failed', description: requestError.message, tone: 'error' });
     } finally {
-      setLoadingState((currentState) => ({ ...currentState, inventory: '' }));
+      setProductBusy(false);
     }
   }
 
-  async function handlePurchase(product) {
-    const quantity = Number(purchaseQuantities[product._id] || 1);
-
-    if (!quantity || quantity < 1) {
-      pushToast({
-        title: 'Invalid quantity',
-        description: 'Choose at least one unit',
-        tone: 'error',
-      });
-      return;
-    }
-
-    setProcessingPurchases((currentPurchases) => ({
-      ...currentPurchases,
-      [product._id]: true,
-    }));
-
+  async function loadStockLogs(productId) {
+    setSelectedProductId(productId);
     try {
-      await requestJson('/api/transactions', {
+      const data = await api(`/api/stock-logs?productId=${productId}`);
+      setStockLogs(data.items || []);
+    } catch (requestError) {
+      pushToast({ title: 'Could not load stock history', description: requestError.message, tone: 'error' });
+    }
+  }
+
+  async function submitAiSearch(event) {
+    event.preventDefault();
+    if (searchQuery.trim().length < 2) return;
+
+    setSearchLoading(true);
+    try {
+      const data = await api('/api/ai-search', {
+        method: 'POST',
+        body: JSON.stringify({ query: searchQuery }),
+      });
+      setSearchResult(data);
+    } catch (requestError) {
+      pushToast({ title: 'AI search failed', description: requestError.message, tone: 'error' });
+    } finally {
+      setSearchLoading(false);
+    }
+  }
+
+  async function purchaseProduct(product) {
+    const quantity = Number(quantities[product._id] || 1);
+    setPurchaseBusy((current) => ({ ...current, [product._id]: true }));
+    try {
+      await api('/api/transactions', {
         method: 'POST',
         body: JSON.stringify({
           productId: product._id,
           quantity,
-          paymentReference: createPaymentReference(),
-          paymentOutcome: paymentMode,
+          paymentReference: paymentReference(),
+          paymentOutcome: 'auto',
         }),
       });
-
-      pushToast({
-        title: 'Purchase successful',
-        description: `${quantity} unit${quantity > 1 ? 's' : ''} processed`,
-        tone: 'success',
-      });
-      setPurchaseQuantities((currentQuantities) => ({
-        ...currentQuantities,
-        [product._id]: 1,
-      }));
-      await Promise.all([loadCoreData(session), loadTransactions(session, transactionFilter)]);
-    } catch (error) {
-      pushToast({
-        title: error.status === 402 ? 'Payment declined' : 'Purchase failed',
-        description: error.message,
-        tone: 'error',
-      });
-      await loadTransactions(session, transactionFilter);
+      pushToast({ title: 'Purchase submitted', description: `${quantity} unit${quantity > 1 ? 's' : ''} processed.`, tone: 'success' });
+      await loadData(user);
+    } catch (requestError) {
+      pushToast({ title: 'Purchase failed', description: requestError.message, tone: 'error' });
     } finally {
-      setProcessingPurchases((currentPurchases) => ({
-        ...currentPurchases,
-        [product._id]: false,
-      }));
+      setPurchaseBusy((current) => ({ ...current, [product._id]: false }));
     }
   }
 
-  async function handleAlertStatus(alertId, status) {
-    setLoadingState((currentState) => ({ ...currentState, alerts: alertId }));
+  function addPurchaseOrderLine() {
+    const quantity = Number(poLine.quantity);
+    const unitCost = Number(poLine.unitCost);
+    if (!poLine.productId || !Number.isInteger(quantity) || quantity < 1 || unitCost < 0) {
+      pushToast({ title: 'Complete the purchase order line', description: 'Choose a product, quantity, and unit cost.', tone: 'error' });
+      return;
+    }
 
+    const product = products.find((item) => item._id === poLine.productId);
+    setPoForm((current) => ({
+      ...current,
+      lineItems: [...current.lineItems, { ...poLine, quantity, unitCost, name: product?.name || 'Product' }],
+    }));
+    setPoLine({ productId: '', quantity: '1', unitCost: '' });
+  }
+
+  async function createPurchaseOrder(event) {
+    event.preventDefault();
+    if (!poForm.supplierName.trim() || poForm.lineItems.length === 0) {
+      pushToast({ title: 'Purchase order is incomplete', description: 'Add a supplier and at least one line item.', tone: 'error' });
+      return;
+    }
+
+    setOrderBusy('create');
     try {
-      await requestJson(`/api/alerts/${alertId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ status }),
+      await api('/api/purchase-orders', {
+        method: 'POST',
+        body: JSON.stringify({
+          supplierName: poForm.supplierName,
+          notes: poForm.notes,
+          lineItems: poForm.lineItems.map(({ productId, quantity, unitCost }) => ({ productId, quantity, unitCost })),
+        }),
       });
-      pushToast({
-        title: 'Alert updated',
-        description: `Marked as ${status}`,
-        tone: 'success',
-      });
-      await loadCoreData(session);
-    } catch (error) {
-      pushToast({
-        title: 'Alert update failed',
-        description: error.message,
-        tone: 'error',
-      });
+      setPoForm({ supplierName: '', notes: '', lineItems: [] });
+      pushToast({ title: 'Draft purchase order created', tone: 'success' });
+      await loadData(user);
+    } catch (requestError) {
+      pushToast({ title: 'Could not create purchase order', description: requestError.message, tone: 'error' });
     } finally {
-      setLoadingState((currentState) => ({ ...currentState, alerts: '' }));
+      setOrderBusy('');
     }
   }
 
-  const tabs = session?.role === 'admin' ? ADMIN_TABS : PERSONAL_TABS;
-  const recentTransactions =
-    session?.role === 'admin' ? analytics?.recentTransactions || [] : transactions.slice(0, 5);
-  const userSuccessfulTransactions = transactions.filter(
-    (transaction) => transaction.status === 'success'
-  );
-  const userFailedTransactions = transactions.filter(
-    (transaction) => transaction.status === 'failed'
-  );
-  const personalSpend = userSuccessfulTransactions.reduce(
-    (total, transaction) => total + transaction.amount,
-    0
-  );
-
-  if (sessionLoading) {
-    return (
-      <div className="min-h-screen bg-background text-foreground">
-        <div className="mx-auto flex min-h-screen max-w-7xl items-center justify-center px-6 py-8">
-          <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-8 text-center">
-            <div className="mx-auto h-10 w-10 rounded-full border border-border border-t-primary animate-spin" />
-            <p className="mt-6 text-sm text-secondary">Loading workspace</p>
-          </div>
-        </div>
-      </div>
-    );
+  async function updatePurchaseOrder(order, action) {
+    setOrderBusy(`${order._id}-${action}`);
+    try {
+      await api(`/api/purchase-orders/${order._id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ action }),
+      });
+      pushToast({ title: action === 'order' ? 'Purchase order marked ordered' : 'Stock received and logged', tone: 'success' });
+      await loadData(user);
+    } catch (requestError) {
+      pushToast({ title: 'Purchase order update failed', description: requestError.message, tone: 'error' });
+    } finally {
+      setOrderBusy('');
+    }
   }
 
-  if (!session) {
-    return (
-      <div className="min-h-screen bg-background text-foreground">
-        <div className="mx-auto max-w-7xl px-6 py-8 lg:px-8">
-          <div className="grid min-h-[calc(100vh-4rem)] gap-8 lg:grid-cols-[1.15fr_0.85fr]">
-            <div className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-8">
-              <div>
-                <div className="inline-flex rounded-full border border-border bg-card px-3 py-1 text-xs font-normal uppercase tracking-[0.2em] text-secondary">
-                  Inventory Platform
-                </div>
-                <h1 className="mt-8 max-w-2xl text-4xl font-semibold tracking-tight text-foreground sm:text-5xl">
-                  Merchant operations in a minimal black control panel.
-                </h1>
-                <p className="mt-6 max-w-xl text-base font-normal leading-7 text-secondary">
-                  Secure inventory workflows, transaction-safe purchasing, role-aware access,
-                  alerts, and analytics in a clean interface built for real product demos.
-                </p>
-              </div>
-
-              <div className="grid gap-4 pt-10 sm:grid-cols-3">
-                <FeatureCard
-                  title="Atomic"
-                  description="Inventory deductions with transaction safety."
-                />
-                <FeatureCard
-                  title="Role-based"
-                  description="Separate admin and user workflows."
-                />
-                <FeatureCard
-                  title="Actionable"
-                  description="Alerts, analytics, and recent activity."
-                />
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-border bg-surface p-8">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-normal text-secondary">Secure access</p>
-                  <h2 className="mt-2 text-2xl font-semibold text-foreground">
-                    {authMode === 'login' ? 'Sign in' : 'Create account'}
-                  </h2>
-                </div>
-                <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-normal text-secondary">
-                  {authMode === 'login' ? 'Login' : 'Register'}
-                </span>
-              </div>
-
-              <form onSubmit={handleAuthSubmit} className="mt-8 space-y-5">
-                {authMode === 'register' ? (
-                  <Field label="Name">
-                    <input
-                      type="text"
-                      value={authForm.name}
-                      onChange={(event) =>
-                        setAuthForm({ ...authForm, name: event.target.value })
-                      }
-                      required
-                      className="input"
-                      placeholder="Ava Merchant"
-                    />
-                  </Field>
-                ) : null}
-
-                <Field label="Email">
-                  <input
-                    type="email"
-                    value={authForm.email}
-                    onChange={(event) =>
-                      setAuthForm({ ...authForm, email: event.target.value })
-                    }
-                    required
-                    className="input"
-                    placeholder="merchant@company.com"
-                  />
-                </Field>
-
-                <Field label="Password">
-                  <input
-                    type="password"
-                    value={authForm.password}
-                    onChange={(event) =>
-                      setAuthForm({ ...authForm, password: event.target.value })
-                    }
-                    required
-                    className="input"
-                    placeholder="••••••••"
-                  />
-                </Field>
-
-                {authMode === 'register' ? (
-                  <>
-                    <Field label="Role">
-                      <select
-                        value={authForm.role}
-                        onChange={(event) =>
-                          setAuthForm({ ...authForm, role: event.target.value })
-                        }
-                        className="input"
-                      >
-                        <option value="user">User</option>
-                        <option value="admin">Admin</option>
-                      </select>
-                    </Field>
-
-                    {authForm.role === 'admin' ? (
-                      <Field label="Admin registration key">
-                        <input
-                          type="password"
-                          value={authForm.adminRegistrationKey}
-                          onChange={(event) =>
-                            setAuthForm({
-                              ...authForm,
-                              adminRegistrationKey: event.target.value,
-                            })
-                          }
-                          className="input"
-                          placeholder="Admin key"
-                        />
-                      </Field>
-                    ) : null}
-                  </>
-                ) : null}
-
-                <button
-                  type="submit"
-                  disabled={authSubmitting}
-                  className="btn-primary w-full"
-                >
-                  {authSubmitting
-                    ? authMode === 'login'
-                      ? 'Signing in...'
-                      : 'Creating account...'
-                    : authMode === 'login'
-                      ? 'Sign in'
-                      : 'Create account'}
-                </button>
-              </form>
-
-              <button
-                type="button"
-                onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}
-                className="mt-6 text-sm font-normal text-secondary transition hover:text-foreground"
-              >
-                {authMode === 'login'
-                  ? 'Need an account? Register'
-                  : 'Already have an account? Sign in'}
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+  async function checkoutPurchaseOrder(order, simulationOutcome) {
+    setOrderBusy(`${order._id}-${simulationOutcome || 'checkout'}`);
+    try {
+      const data = await api('/api/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ purchaseOrderId: order._id, simulationOutcome }),
+      });
+      if (data.checkoutUrl) {
+        window.location.assign(data.checkoutUrl);
+        return;
+      }
+      pushToast({ title: 'Simulated payment completed', description: 'Purchase order received and stock updated.', tone: 'success' });
+      await loadData(user);
+    } catch (requestError) {
+      pushToast({ title: 'Checkout could not start', description: requestError.message, tone: 'error' });
+    } finally {
+      setOrderBusy('');
+    }
   }
+
+  async function updateAlert(alert, status) {
+    try {
+      await api(`/api/alerts/${alert._id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
+      setAlerts((current) => current.map((item) => (item._id === alert._id ? { ...item, status } : item)));
+      pushToast({ title: `Alert marked ${status}`, tone: 'success' });
+    } catch (requestError) {
+      pushToast({ title: 'Alert update failed', description: requestError.message, tone: 'error' });
+    }
+  }
+
+  if (sessionLoading) return <LoadingScreen />;
+  if (!user) return <AuthScreen authMode={authMode} setAuthMode={setAuthMode} authForm={authForm} setAuthForm={setAuthForm} loading={authLoading} onSubmit={submitAuth} />;
+
+  const tabs = isAdmin ? ADMIN_TABS : USER_TABS;
+  const visibleProducts = searchResult?.items || products;
+  const successfulTransactions = transactions.filter((transaction) => transaction.status === 'success');
+  const personalSpend = successfulTransactions.reduce((total, transaction) => total + transaction.amount, 0);
+  const userSummary = {
+    totalInventoryValue: products.reduce((total, product) => total + product.price * product.stock, 0),
+    statusCounts: {
+      healthy: products.filter((product) => stockStatus(product).tone === 'success').length,
+      low: products.filter((product) => stockStatus(product).tone === 'warning').length,
+      out: products.filter((product) => stockStatus(product).tone === 'danger').length,
+    },
+  };
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto max-w-7xl px-6 py-8 lg:px-8">
-        <header className="rounded-2xl border border-border bg-surface p-6">
-          <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
-            <div>
-              <div className="inline-flex rounded-full border border-border bg-card px-3 py-1 text-xs font-normal uppercase tracking-[0.2em] text-secondary">
-                Merchant Treasury OS
+    <main className="min-h-screen bg-background">
+      <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
+        <header className="sp-card p-4 sm:p-5">
+          <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex items-center gap-4">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-base font-bold text-accent-foreground">S</div>
+              <div>
+                <p className="text-lg font-semibold tracking-tight text-primary">StockPilot</p>
+                <p className="text-sm text-secondary">Inventory operations workspace</p>
               </div>
-              <div className="mt-5 flex flex-wrap items-center gap-3">
-                <h1 className="text-3xl font-semibold tracking-tight text-foreground">
-                  {session.role === 'admin' ? 'Operations dashboard' : 'Merchant workspace'}
-                </h1>
-                <RolePill role={session.role} />
-              </div>
-              <p className="mt-3 text-sm font-normal text-secondary">
-                {session.role === 'admin'
-                  ? 'Monitor inventory, payments, analytics, and low-stock alerts.'
-                  : 'Browse products, submit purchases, and review transaction history.'}
-              </p>
             </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="rounded-xl border border-border bg-card px-4 py-3 text-sm font-normal text-foreground">
-                <span>{session.name}</span>
-                <span className="ml-2 text-secondary">{session.email}</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => Promise.all([loadCoreData(session), loadTransactions(session)])}
-                className="btn-secondary"
-              >
-                Refresh
-              </button>
-              <button type="button" onClick={handleLogout} className="btn-secondary">
-                Sign out
-              </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <ThemeToggle />
+              <span className="hidden rounded-xl bg-surface-muted px-3 py-2 text-sm text-secondary sm:block">{user.name}</span>
+              <button type="button" onClick={() => loadData(user)} className="sp-button-secondary">Refresh</button>
+              <button type="button" onClick={signOut} className="sp-button-secondary">Sign out</button>
             </div>
           </div>
-
-          <div className="mt-6 flex flex-wrap gap-2">
+          <div className="mt-5 flex gap-2 overflow-x-auto pb-1">
             {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={cn(
-                  'rounded-xl px-4 py-2 text-sm font-normal transition',
-                  activeTab === tab.id
-                    ? 'bg-foreground text-background'
-                    : 'border border-border bg-card text-secondary hover:text-foreground'
-                )}
-              >
+              <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={cn('whitespace-nowrap rounded-xl px-3 py-2 text-sm font-medium transition', activeTab === tab.id ? 'bg-accent text-accent-foreground' : 'bg-surface-muted text-secondary hover:text-primary')}>
                 {tab.label}
               </button>
             ))}
           </div>
         </header>
 
-        {screenError ? (
-          <div className="mt-6 rounded-2xl border border-error bg-surface px-5 py-4 text-sm font-normal text-error">
-            {screenError}
-          </div>
-        ) : null}
+        <section className="mt-4 sp-card p-4 sm:p-5">
+          <form onSubmit={submitAiSearch} className="flex flex-col gap-3 md:flex-row">
+            <div className="min-w-0 flex-1">
+              <label htmlFor="ai-search" className="sr-only">AI inventory search</label>
+              <input id="ai-search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} className="sp-input" placeholder="Ask StockPilot: electronics under 10 units" />
+            </div>
+            <div className="flex gap-2">
+              <button type="submit" disabled={searchLoading} className="sp-button-primary flex-1 md:flex-none">{searchLoading ? 'Searching...' : 'AI search'}</button>
+              {searchResult ? <button type="button" onClick={() => { setSearchResult(null); setSearchQuery(''); }} className="sp-button-secondary">Clear</button> : null}
+            </div>
+          </form>
+          {searchResult ? <p className="mt-3 text-sm text-secondary">{searchResult.message} {searchResult.items.length} matching products shown.</p> : null}
+        </section>
+
+        {error ? <div className="mt-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">{error}</div> : null}
 
         {activeTab === 'overview' ? (
-          <section className="mt-6 space-y-6">
-            {session.role === 'admin' ? (
-              <>
-                <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
-                  <StatCard
-                    label="Revenue"
-                    value={formatCurrency(analytics?.kpis?.totalRevenue || 0)}
-                    detail="Successful payments"
-                  />
-                  <StatCard
-                    label="Transactions"
-                    value={formatCompactNumber(analytics?.kpis?.totalTransactions || 0)}
-                    detail="All purchase attempts"
-                  />
-                  <StatCard
-                    label="Successful"
-                    value={formatCompactNumber(analytics?.kpis?.successfulTransactions || 0)}
-                    detail="Captured orders"
-                  />
-                  <StatCard
-                    label="Failed"
-                    value={formatCompactNumber(analytics?.kpis?.failedTransactions || 0)}
-                    detail="Declined attempts"
-                  />
-                  <StatCard
-                    label="Low stock"
-                    value={formatCompactNumber(analytics?.kpis?.lowStockCount || 0)}
-                    detail="Needs review"
-                  />
-                </div>
-
-                <div className="grid gap-6 xl:grid-cols-[1.35fr_0.95fr]">
-                  <Panel
-                    title="Revenue overview"
-                    subtitle="Last 7 days of successful transaction activity"
-                  >
-                    <RevenueChart data={analytics?.dailyRevenue || []} />
-                  </Panel>
-                  <Panel
-                    title="Inventory summary"
-                    subtitle="Current operational snapshot"
-                  >
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      <MiniStat
-                        label="Products"
-                        value={analytics?.inventorySummary?.totalProducts || 0}
-                      />
-                      <MiniStat
-                        label="Active SKUs"
-                        value={analytics?.inventorySummary?.activeProducts || 0}
-                      />
-                      <MiniStat
-                        label="Units"
-                        value={analytics?.inventorySummary?.totalUnits || 0}
-                      />
-                      <MiniStat
-                        label="Inventory value"
-                        value={formatCurrency(analytics?.inventorySummary?.inventoryValue || 0)}
-                      />
-                    </div>
-                  </Panel>
-                </div>
-
-                <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-                  <Panel
-                    title="Recent transactions"
-                    subtitle="Latest payment attempts across the platform"
-                  >
-                    <TransactionTable transactions={recentTransactions} isAdmin />
-                  </Panel>
-                  <Panel
-                    title="Top selling products"
-                    subtitle="Products ranked by completed volume"
-                  >
-                    <TopSellingList items={analytics?.topSellingProducts || []} />
-                  </Panel>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="grid gap-4 md:grid-cols-3">
-                  <StatCard
-                    label="Completed"
-                    value={userSuccessfulTransactions.length}
-                    detail="Successful purchases"
-                  />
-                  <StatCard
-                    label="Failed"
-                    value={userFailedTransactions.length}
-                    detail="Declined or rejected"
-                  />
-                  <StatCard
-                    label="Spend"
-                    value={formatCurrency(personalSpend)}
-                    detail="Captured payment volume"
-                  />
-                </div>
-
-                <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-                  <Panel
-                    title="Recent purchases"
-                    subtitle="Your latest transaction activity"
-                  >
-                    <TransactionTable transactions={recentTransactions} />
-                  </Panel>
-                  <Panel
-                    title="Inventory state"
-                    subtitle="Availability across the catalog"
-                  >
-                    <div className="grid gap-4">
-                      <MiniStat
-                        label="Available products"
-                        value={products.filter((product) => product.stock > 0).length}
-                      />
-                      <MiniStat
-                        label="Low stock"
-                        value={
-                          products.filter((product) => getInventoryStatus(product) === 'low')
-                            .length
-                        }
-                      />
-                      <MiniStat
-                        label="Out of stock"
-                        value={products.filter((product) => product.stock === 0).length}
-                      />
-                    </div>
-                  </Panel>
-                </div>
-              </>
-            )}
-          </section>
+          <Overview
+            isAdmin={isAdmin}
+            reports={isAdmin ? reports : userSummary}
+            analytics={analytics}
+            transactions={transactions}
+            personalSpend={personalSpend}
+            loading={loading}
+          />
         ) : null}
 
-        {activeTab === 'inventory' && session.role === 'admin' ? (
-          <section className="mt-6 space-y-6">
-            <AddProductForm
-              onSubmit={handleCreateProduct}
-              loading={loadingState.createProduct}
-            />
-            <Panel
-              title="Inventory management"
-              subtitle="Update stock, thresholds, pricing, and product status"
-            >
-              <InventoryTable
-                products={products}
-                drafts={inventoryDrafts}
-                onDraftChange={setInventoryDrafts}
-                onSave={handleInventorySave}
-                loadingId={loadingState.inventory}
-              />
-            </Panel>
-          </section>
-        ) : null}
+        {activeTab === 'catalog' ? <section className="mt-6"><ProductCatalog products={visibleProducts} isAdmin={isAdmin} quantities={quantities} setQuantities={setQuantities} purchaseBusy={purchaseBusy} onPurchase={purchaseProduct} /></section> : null}
 
-        {activeTab === 'catalog' ? (
+        {activeTab === 'inventory' && isAdmin ? (
           <section className="mt-6 space-y-6">
-            <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
-              <Panel
-                title="Purchase controls"
-                subtitle="Select payment simulation mode"
-              >
-                <div className="space-y-3">
-                  {[
-                    { value: 'auto', label: 'Auto', description: 'Uses configured failure rate' },
-                    { value: 'success', label: 'Force success', description: 'Always succeed' },
-                    { value: 'failed', label: 'Force failure', description: 'Always decline' },
-                  ].map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => setPaymentMode(option.value)}
-                      className={cn(
-                        'w-full rounded-2xl border px-4 py-4 text-left transition',
-                        paymentMode === option.value
-                          ? 'border-foreground bg-card text-foreground'
-                          : 'border-border bg-surface text-secondary hover:text-foreground'
-                      )}
-                    >
-                      <p className="text-sm font-semibold">{option.label}</p>
-                      <p className="mt-1 text-sm font-normal text-secondary">
-                        {option.description}
-                      </p>
-                    </button>
-                  ))}
-                </div>
-              </Panel>
-
-              <ProductCatalog
-                products={products.filter((product) => product.isActive)}
-                purchaseQuantities={purchaseQuantities}
-                onQuantityChange={setPurchaseQuantities}
-                onPurchase={handlePurchase}
-                processingPurchases={processingPurchases}
-              />
-            </div>
-          </section>
-        ) : null}
-
-        {activeTab === 'transactions' ? (
-          <section className="mt-6 space-y-6">
-            <div className="rounded-2xl border border-border bg-surface p-6">
-              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div>
-                  <h2 className="text-2xl font-semibold text-foreground">
-                    Transaction history
-                  </h2>
-                  <p className="mt-2 text-sm font-normal text-secondary">
-                    {session.role === 'admin'
-                      ? 'All payment attempts across the platform'
-                      : 'Your purchase history'}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {TRANSACTION_FILTERS.map((filter) => (
-                    <button
-                      key={filter}
-                      type="button"
-                      onClick={() => setTransactionFilter(filter)}
-                      className={cn(
-                        'rounded-xl px-4 py-2 text-sm font-normal transition',
-                        transactionFilter === filter
-                          ? 'bg-foreground text-background'
-                          : 'border border-border bg-card text-secondary hover:text-foreground'
-                      )}
-                    >
-                      {filter === 'all'
-                        ? 'All'
-                        : filter.charAt(0).toUpperCase() + filter.slice(1)}
-                    </button>
-                  ))}
-                </div>
+            <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
+              <AddProductForm onSubmit={createProduct} loading={productBusy} />
+              <div className="sp-card p-6">
+                <p className="text-sm font-medium text-primary">Bulk import</p>
+                <p className="mt-2 text-sm leading-6 text-secondary">Upload CSV columns: name, price, stock, category, SKU, threshold.</p>
+                <label className="mt-5 flex cursor-pointer flex-col items-center rounded-xl border border-dashed border-border bg-surface-muted px-4 py-7 text-center transition hover:border-accent">
+                  <span className="text-sm font-medium text-primary">{importBusy ? 'Importing...' : 'Choose CSV file'}</span>
+                  <span className="mt-1 text-xs text-secondary">Up to 500 rows</span>
+                  <input type="file" accept=".csv,text/csv" disabled={importBusy} onChange={importCsv} className="sr-only" />
+                </label>
               </div>
             </div>
-
-            <Panel
-              title="Ledger"
-              subtitle="Status, amounts, references, and timestamps"
-            >
-              {loadingState.transactions ? (
-                <TableSkeleton />
-              ) : (
-                <TransactionTable
-                  transactions={transactions}
-                  isAdmin={session.role === 'admin'}
-                />
-              )}
-            </Panel>
+            <InventoryTable products={products} adjustments={adjustments} setAdjustments={setAdjustments} onAdjust={adjustStock} onHistory={loadStockLogs} busy={productBusy} />
+            {selectedProductId ? <StockLogPanel logs={stockLogs} product={products.find((product) => product._id === selectedProductId)} /> : null}
           </section>
         ) : null}
 
-        {activeTab === 'alerts' && session.role === 'admin' ? (
-          <section className="mt-6">
-            <Panel title="Low-stock alerts" subtitle="Open issues that require attention">
-              <AlertList
-                alerts={alerts}
-                isLoading={loadingState.alerts}
-                onUpdate={handleAlertStatus}
-              />
-            </Panel>
-          </section>
-        ) : null}
+        {activeTab === 'orders' && isAdmin ? <section className="mt-6"><PurchaseOrdersPanel products={products} orders={purchaseOrders} poForm={poForm} setPoForm={setPoForm} poLine={poLine} setPoLine={setPoLine} onAddLine={addPurchaseOrderLine} onCreate={createPurchaseOrder} onAction={updatePurchaseOrder} onCheckout={checkoutPurchaseOrder} busy={orderBusy} simulationEnabled={simulationEnabled} /></section> : null}
 
-        {loadingState.core && activeTab !== 'transactions' ? (
-          <div className="mt-6">
-            <TableSkeleton />
+        {activeTab === 'reports' && isAdmin ? <section className="mt-6"><ReportsPanel summary={reports} loading={loading} /></section> : null}
+
+        {activeTab === 'transactions' ? <section className="mt-6"><TransactionsPanel transactions={transactions} filter={transactionFilter} setFilter={setTransactionFilter} isAdmin={isAdmin} /></section> : null}
+
+        {activeTab === 'alerts' && isAdmin ? <section className="mt-6"><AlertsPanel alerts={alerts} onUpdate={updateAlert} /></section> : null}
+      </div>
+    </main>
+  );
+}
+
+function AuthScreen({ authMode, setAuthMode, authForm, setAuthForm, loading, onSubmit }) {
+  const isLogin = authMode === 'login';
+
+  return (
+    <main className="min-h-screen bg-background p-4 sm:p-8">
+      <div className="mx-auto grid min-h-[calc(100vh-2rem)] max-w-6xl overflow-hidden rounded-3xl border border-border bg-surface lg:grid-cols-[1.1fr_0.9fr]">
+        <section className="flex flex-col justify-between bg-surface-muted p-8 sm:p-12">
+          <div>
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent font-bold text-accent-foreground">S</div>
+            <p className="mt-10 text-sm font-semibold uppercase tracking-[0.16em] text-accent">StockPilot</p>
+            <h1 className="mt-4 max-w-lg text-4xl font-semibold tracking-tight text-primary sm:text-5xl">Clear inventory decisions, every day.</h1>
+            <p className="mt-5 max-w-lg text-base leading-7 text-secondary">A focused operations workspace for stock visibility, supplier orders, audit history, and actionable reporting.</p>
           </div>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-function FeatureCard({ title, description }) {
-  return (
-    <div className="rounded-2xl border border-border bg-card p-6">
-      <p className="text-lg font-semibold text-foreground">{title}</p>
-      <p className="mt-2 text-sm font-normal leading-6 text-secondary">{description}</p>
-    </div>
-  );
-}
-
-function Field({ label, children }) {
-  return (
-    <label className="block">
-      <span className="mb-2 block text-sm font-normal text-secondary">{label}</span>
-      {children}
-    </label>
-  );
-}
-
-function Panel({ title, subtitle, children }) {
-  return (
-    <div className="rounded-2xl border border-border bg-surface p-6">
-      <div className="mb-6">
-        <h3 className="text-xl font-semibold text-foreground">{title}</h3>
-        <p className="mt-2 text-sm font-normal text-secondary">{subtitle}</p>
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function StatCard({ label, value, detail }) {
-  return (
-    <div className="rounded-2xl border border-border bg-surface p-6">
-      <p className="text-sm font-normal text-secondary">{label}</p>
-      <p className="mt-4 text-3xl font-semibold tracking-tight text-foreground">{value}</p>
-      <p className="mt-2 text-sm font-normal text-secondary">{detail}</p>
-    </div>
-  );
-}
-
-function MiniStat({ label, value }) {
-  return (
-    <div className="rounded-2xl border border-border bg-card p-5">
-      <p className="text-sm font-normal text-secondary">{label}</p>
-      <p className="mt-3 text-2xl font-semibold text-foreground">{value}</p>
-    </div>
-  );
-}
-
-function RevenueChart({ data }) {
-  if (!data.length) {
-    return <EmptyState title="No revenue data" description="Successful transactions will appear here." />;
-  }
-
-  const maxRevenue = Math.max(...data.map((item) => item.revenue), 1);
-
-  return (
-    <div className="rounded-2xl border border-border bg-card p-5">
-      <div className="flex h-64 items-end gap-3">
-        {data.map((item) => (
-          <div key={item.label} className="flex flex-1 flex-col items-center gap-3">
-            <div className="flex h-full w-full items-end rounded-xl bg-surface p-2">
-              <div
-                className="w-full rounded-lg bg-white"
-                style={{
-                  height: `${Math.max((item.revenue / maxRevenue) * 100, item.revenue > 0 ? 8 : 0)}%`,
-                }}
-              />
-            </div>
-            <div className="text-center">
-              <p className="text-sm font-normal text-foreground">
-                {formatCurrency(item.revenue)}
-              </p>
-              <p className="mt-1 text-xs font-normal text-secondary">
-                {item.label} · {item.count} txns
-              </p>
-            </div>
+          <div className="mt-12 grid gap-3 sm:grid-cols-3">
+            <MiniFeature label="Live stock" detail="Threshold-aware" />
+            <MiniFeature label="Audit trail" detail="Every adjustment" />
+            <MiniFeature label="Purchase orders" detail="Draft to received" />
           </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+        </section>
 
-function TopSellingList({ items }) {
-  if (!items.length) {
-    return (
-      <EmptyState
-        title="No completed sales"
-        description="Successful purchases will populate this list."
-      />
-    );
-  }
-
-  return (
-    <div className="space-y-3">
-      {items.map((item, index) => (
-        <div
-          key={item.productId || item.sku}
-          className="rounded-2xl border border-border bg-card p-5"
-        >
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-sm font-semibold text-foreground">
-                {index + 1}. {item.name}
-              </p>
-              <p className="mt-2 text-sm font-normal text-secondary">
-                {item.sku} · {item.category}
-              </p>
-            </div>
-            <div className="text-right">
-              <p className="text-sm font-semibold text-foreground">{item.unitsSold} units</p>
-              <p className="mt-2 text-sm font-normal text-secondary">
-                {formatCurrency(item.revenue)}
-              </p>
-            </div>
+        <section className="flex items-center p-8 sm:p-12">
+          <div className="w-full">
+            <p className="text-sm text-secondary">{isLogin ? 'Welcome back' : 'Start with StockPilot'}</p>
+            <h2 className="mt-2 text-3xl font-semibold tracking-tight text-primary">{isLogin ? 'Sign in to your workspace' : 'Create your workspace account'}</h2>
+            <form onSubmit={onSubmit} className="mt-8 space-y-5">
+              {!isLogin ? <Field label="Name"><input className="sp-input" required value={authForm.name} onChange={(event) => setAuthForm({ ...authForm, name: event.target.value })} placeholder="Ava Merchant" /></Field> : null}
+              <Field label="Email"><input className="sp-input" required type="email" value={authForm.email} onChange={(event) => setAuthForm({ ...authForm, email: event.target.value })} placeholder="you@company.com" /></Field>
+              <Field label="Password"><input className="sp-input" required type="password" value={authForm.password} onChange={(event) => setAuthForm({ ...authForm, password: event.target.value })} placeholder="At least 8 characters" /></Field>
+              {!isLogin ? <>
+                <Field label="Role"><select className="sp-input" value={authForm.role} onChange={(event) => setAuthForm({ ...authForm, role: event.target.value })}><option value="user">User</option><option value="admin">Admin</option></select></Field>
+                {authForm.role === 'admin' ? <Field label="Admin registration key"><input className="sp-input" type="password" value={authForm.adminRegistrationKey} onChange={(event) => setAuthForm({ ...authForm, adminRegistrationKey: event.target.value })} /></Field> : null}
+              </> : null}
+              <button className="sp-button-primary w-full" disabled={loading}>{loading ? 'Please wait...' : isLogin ? 'Sign in' : 'Create account'}</button>
+            </form>
+            <button type="button" onClick={() => setAuthMode(isLogin ? 'register' : 'login')} className="mt-6 text-sm font-medium text-accent hover:opacity-80">{isLogin ? 'Need an account? Register' : 'Already have an account? Sign in'}</button>
           </div>
-        </div>
-      ))}
-    </div>
+        </section>
+      </div>
+    </main>
   );
 }
 
-function ProductCatalog({
-  products,
-  purchaseQuantities,
-  onQuantityChange,
-  onPurchase,
-  processingPurchases,
-}) {
-  if (!products.length) {
-    return (
-      <Panel title="Products" subtitle="No active products available">
-        <EmptyState
-          title="Catalog is empty"
-          description="Products created by admins will appear here."
-        />
-      </Panel>
-    );
-  }
+function Overview({ isAdmin, reports, analytics, transactions, personalSpend, loading }) {
+  const stats = [
+    { label: 'Inventory value', value: formatCurrency(reports?.totalInventoryValue), detail: 'Current stock at cost' },
+    { label: 'Low stock', value: reports?.statusCounts?.low || 0, detail: 'Products below threshold' },
+    { label: 'Out of stock', value: reports?.statusCounts?.out || 0, detail: 'Products unavailable now' },
+    isAdmin ? { label: 'Revenue', value: formatCurrency(analytics?.kpis?.totalRevenue), detail: 'Successful transactions' } : { label: 'Your spend', value: formatCurrency(personalSpend), detail: 'Successful purchases' },
+  ];
 
   return (
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-      {products.map((product) => {
-        const status = getInventoryStatus(product);
-
-        return (
-          <div key={product._id} className="rounded-2xl border border-border bg-surface p-6">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-xs font-normal uppercase tracking-[0.16em] text-secondary">
-                  {product.category}
-                </p>
-                <h3 className="mt-3 text-xl font-semibold text-foreground">{product.name}</h3>
-              </div>
-              <InventoryBadge status={status} />
-            </div>
-
-            <p className="mt-4 min-h-[48px] text-sm font-normal leading-6 text-secondary">
-              {product.description || 'No description available.'}
-            </p>
-
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
-              <MiniStat label="Price" value={formatCurrency(product.price)} />
-              <MiniStat label="Stock" value={`${product.stock} units`} />
-            </div>
-
-            <div className="mt-5 rounded-2xl border border-border bg-card p-5">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-normal text-foreground">Quantity</p>
-                  <p className="mt-1 text-xs font-normal text-secondary">
-                    Threshold {product.lowStockThreshold} · SKU {product.sku}
-                  </p>
-                </div>
-                <input
-                  type="number"
-                  min="1"
-                  max={Math.max(product.stock, 1)}
-                  value={purchaseQuantities[product._id] || 1}
-                  onChange={(event) =>
-                    onQuantityChange((currentQuantities) => ({
-                      ...currentQuantities,
-                      [product._id]: event.target.value,
-                    }))
-                  }
-                  className="input h-11 w-24 px-3 py-2"
-                />
-              </div>
-
-              <button
-                type="button"
-                disabled={product.stock === 0 || processingPurchases[product._id]}
-                onClick={() => onPurchase(product)}
-                className="btn-primary mt-4 w-full"
-              >
-                {processingPurchases[product._id] ? 'Processing...' : 'Process purchase'}
-              </button>
-            </div>
+    <section className="mt-6 space-y-6">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {stats.map((stat) => <StatCard key={stat.label} {...stat} loading={loading} />)}
+      </div>
+      <div className="grid gap-6 xl:grid-cols-[1.3fr_0.7fr]">
+        <section className="sp-card p-6">
+          <p className="text-sm font-medium text-primary">Recent activity</p>
+          <p className="mt-1 text-sm text-secondary">Latest transaction events in the workspace.</p>
+          <div className="mt-5 divide-y divide-border">
+            {transactions.slice(0, 6).map((transaction) => <ActivityRow key={transaction._id} transaction={transaction} />)}
+            {transactions.length === 0 ? <EmptyState title="No activity yet" detail="Transactions will appear here as products are purchased." /> : null}
           </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function InventoryTable({ products, drafts, onDraftChange, onSave, loadingId }) {
-  if (!products.length) {
-    return (
-      <EmptyState
-        title="No inventory records"
-        description="Create a product to start managing inventory."
-      />
-    );
-  }
-
-  return (
-    <div className="overflow-hidden rounded-2xl border border-border">
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-border">
-          <thead className="bg-card">
-            <tr className="text-left text-xs uppercase tracking-[0.16em] text-secondary">
-              <th className="px-4 py-4 font-normal">Product</th>
-              <th className="px-4 py-4 font-normal">Status</th>
-              <th className="px-4 py-4 font-normal">Price</th>
-              <th className="px-4 py-4 font-normal">Stock</th>
-              <th className="px-4 py-4 font-normal">Threshold</th>
-              <th className="px-4 py-4 font-normal">Listed</th>
-              <th className="px-4 py-4 font-normal">Action</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border bg-surface">
-            {products.map((product) => {
-              const draft = drafts[product._id] || {
-                price: String(product.price),
-                stockAdjustment: '0',
-                lowStockThreshold: String(product.lowStockThreshold),
-                isActive: product.isActive,
-              };
-
-              return (
-                <tr key={product._id}>
-                  <td className="px-4 py-4 align-top">
-                    <p className="text-sm font-semibold text-foreground">{product.name}</p>
-                    <p className="mt-1 text-sm font-normal text-secondary">
-                      {product.sku} · {product.category}
-                    </p>
-                  </td>
-                  <td className="px-4 py-4 align-top">
-                    <InventoryBadge status={getInventoryStatus(product)} />
-                  </td>
-                  <td className="px-4 py-4 align-top">
-                    <input
-                      type="number"
-                      min="0.01"
-                      step="0.01"
-                      value={draft.price}
-                      onChange={(event) =>
-                        onDraftChange((currentDrafts) => ({
-                          ...currentDrafts,
-                          [product._id]: {
-                            ...draft,
-                            price: event.target.value,
-                          },
-                        }))
-                      }
-                      className="input h-11 w-28 px-3 py-2"
-                    />
-                  </td>
-                  <td className="px-4 py-4 align-top">
-                    <p className="mb-2 text-sm font-normal text-foreground">{product.stock} on hand</p>
-                    <input
-                      type="number"
-                      step="1"
-                      value={draft.stockAdjustment}
-                      onChange={(event) =>
-                        onDraftChange((currentDrafts) => ({
-                          ...currentDrafts,
-                          [product._id]: {
-                            ...draft,
-                            stockAdjustment: event.target.value,
-                          },
-                        }))
-                      }
-                      className="input h-11 w-28 px-3 py-2"
-                    />
-                  </td>
-                  <td className="px-4 py-4 align-top">
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={draft.lowStockThreshold}
-                      onChange={(event) =>
-                        onDraftChange((currentDrafts) => ({
-                          ...currentDrafts,
-                          [product._id]: {
-                            ...draft,
-                            lowStockThreshold: event.target.value,
-                          },
-                        }))
-                      }
-                      className="input h-11 w-24 px-3 py-2"
-                    />
-                  </td>
-                  <td className="px-4 py-4 align-top">
-                    <label className="inline-flex items-center gap-2 text-sm font-normal text-secondary">
-                      <input
-                        type="checkbox"
-                        checked={draft.isActive}
-                        onChange={(event) =>
-                          onDraftChange((currentDrafts) => ({
-                            ...currentDrafts,
-                            [product._id]: {
-                              ...draft,
-                              isActive: event.target.checked,
-                            },
-                          }))
-                        }
-                        className="h-4 w-4 rounded border-border bg-card text-primary focus:ring-primary/25"
-                      />
-                      Active
-                    </label>
-                  </td>
-                  <td className="px-4 py-4 align-top">
-                    <button
-                      type="button"
-                      onClick={() => onSave(product)}
-                      disabled={loadingId === product._id}
-                      className="btn-primary h-11 px-4 py-2"
-                    >
-                      {loadingId === product._id ? 'Saving...' : 'Save'}
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-function TransactionTable({ transactions, isAdmin = false }) {
-  if (!transactions.length) {
-    return (
-      <EmptyState
-        title="No transactions found"
-        description="Purchase attempts will appear in this panel."
-      />
-    );
-  }
-
-  return (
-    <div className="overflow-hidden rounded-2xl border border-border">
-      <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-border">
-          <thead className="bg-card">
-            <tr className="text-left text-xs uppercase tracking-[0.16em] text-secondary">
-              <th className="px-4 py-4 font-normal">Reference</th>
-              <th className="px-4 py-4 font-normal">Product</th>
-              {isAdmin ? <th className="px-4 py-4 font-normal">User</th> : null}
-              <th className="px-4 py-4 font-normal">Quantity</th>
-              <th className="px-4 py-4 font-normal">Amount</th>
-              <th className="px-4 py-4 font-normal">Status</th>
-              <th className="px-4 py-4 font-normal">Time</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border bg-surface">
-            {transactions.map((transaction) => (
-              <tr key={transaction._id}>
-                <td className="px-4 py-4 align-top">
-                  <p className="font-mono text-xs text-foreground">{transaction.paymentReference}</p>
-                  {transaction.failureReason ? (
-                    <p className="mt-2 text-xs font-normal text-error">{transaction.failureReason}</p>
-                  ) : null}
-                </td>
-                <td className="px-4 py-4 align-top">
-                  <p className="text-sm font-semibold text-foreground">
-                    {transaction.productId?.name || 'Archived product'}
-                  </p>
-                  <p className="mt-1 text-sm font-normal text-secondary">
-                    {transaction.productId?.sku || 'No SKU'}
-                  </p>
-                </td>
-                {isAdmin ? (
-                  <td className="px-4 py-4 align-top">
-                    <p className="text-sm font-normal text-foreground">
-                      {transaction.userId?.name || 'Unknown user'}
-                    </p>
-                    <p className="mt-1 text-sm font-normal text-secondary">
-                      {transaction.userId?.email || 'No email'}
-                    </p>
-                  </td>
-                ) : null}
-                <td className="px-4 py-4 align-top text-sm font-normal text-foreground">
-                  {transaction.quantity}
-                </td>
-                <td className="px-4 py-4 align-top text-sm font-normal text-foreground">
-                  {formatCurrency(transaction.amount)}
-                </td>
-                <td className="px-4 py-4 align-top">
-                  <StatusBadge status={transaction.status} />
-                </td>
-                <td className="px-4 py-4 align-top text-sm font-normal text-secondary">
-                  {formatDate(transaction.createdAt)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
-function AlertList({ alerts, isLoading, onUpdate }) {
-  if (!alerts.length) {
-    return (
-      <EmptyState
-        title="No active alerts"
-        description="Low-stock alerts will appear here when inventory crosses thresholds."
-      />
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      {alerts.map((alert) => (
-        <div
-          key={alert._id}
-          className="rounded-2xl border border-border bg-card p-6"
-        >
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <StatusBadge status={alert.status} />
-                <InventoryBadge status={alert.severity === 'high' ? 'out' : 'low'} />
-              </div>
-              <h4 className="mt-4 text-lg font-semibold text-foreground">{alert.title}</h4>
-              <p className="mt-2 text-sm font-normal leading-6 text-secondary">{alert.message}</p>
-              {alert.productId ? (
-                <p className="mt-3 text-xs font-normal text-secondary">
-                  {alert.productId.name} · {alert.productId.sku} · {alert.currentStock} current /
-                  {alert.threshold} threshold
-                </p>
-              ) : null}
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={isLoading === alert._id}
-                onClick={() => onUpdate(alert._id, 'read')}
-                className="btn-secondary"
-              >
-                Mark read
-              </button>
-              <button
-                type="button"
-                disabled={isLoading === alert._id}
-                onClick={() => onUpdate(alert._id, 'resolved')}
-                className="btn-primary"
-              >
-                Resolve
-              </button>
-            </div>
+        </section>
+        <section className="sp-card p-6">
+          <p className="text-sm font-medium text-primary">Inventory health</p>
+          <p className="mt-1 text-sm text-secondary">Quick stock coverage breakdown.</p>
+          <div className="mt-6 space-y-4">
+            <HealthRow label="Healthy stock" value={reports?.statusCounts?.healthy || 0} tone="success" />
+            <HealthRow label="Low stock" value={reports?.statusCounts?.low || 0} tone="warning" />
+            <HealthRow label="Out of stock" value={reports?.statusCounts?.out || 0} tone="danger" />
           </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function TableSkeleton() {
-  return (
-    <div className="rounded-2xl border border-border bg-surface p-6">
-      <div className="space-y-4 animate-pulse">
-        {Array.from({ length: 5 }).map((_, index) => (
-          <div key={index} className="h-16 rounded-2xl bg-card" />
-        ))}
+        </section>
       </div>
+    </section>
+  );
+}
+
+function ProductCatalog({ products, isAdmin, quantities, setQuantities, purchaseBusy, onPurchase }) {
+  return (
+    <div>
+      <div className="mb-5 flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
+        <div><h2 className="text-2xl font-semibold tracking-tight text-primary">Products</h2><p className="mt-1 text-sm text-secondary">{isAdmin ? 'Live catalog and stock state.' : 'Available products to purchase.'}</p></div>
+        <span className="text-sm text-secondary">{products.length} results</span>
+      </div>
+      {products.length === 0 ? <EmptyState title="No products found" detail="Try a different search or create a new product." /> : <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{products.map((product) => {
+        const status = stockStatus(product);
+        return <article key={product._id} className="sp-card flex flex-col p-5"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-medium uppercase tracking-[0.14em] text-secondary">{product.category}</p><h3 className="mt-2 text-lg font-semibold text-primary">{product.name}</h3><p className="mt-1 font-mono text-xs text-secondary">{product.sku}</p></div><StatusBadge {...status} /></div><p className="mt-4 min-h-10 text-sm leading-5 text-secondary">{product.description || 'No description provided.'}</p><div className="mt-5 grid grid-cols-2 border-y border-border py-4"><Metric label="Price" value={formatCurrency(product.price)} /><Metric label="Available" value={`${product.stock} units`} align="right" /></div>{!isAdmin ? <div className="mt-4 flex gap-2"><input type="number" min="1" max={Math.max(product.stock, 1)} className="sp-input w-20" value={quantities[product._id] || 1} onChange={(event) => setQuantities((current) => ({ ...current, [product._id]: event.target.value }))} /><button type="button" disabled={product.stock === 0 || purchaseBusy[product._id]} onClick={() => onPurchase(product)} className="sp-button-primary flex-1">{purchaseBusy[product._id] ? 'Processing...' : 'Purchase'}</button></div> : <p className="mt-4 text-sm text-secondary">Threshold: {product.lowStockThreshold} units</p>}</article>;
+      })}</div>}
     </div>
   );
 }
 
-function EmptyState({ title, description }) {
-  return (
-    <div className="rounded-2xl border border-border bg-card px-6 py-10 text-center">
-      <p className="text-lg font-semibold text-foreground">{title}</p>
-      <p className="mt-2 text-sm font-normal text-secondary">{description}</p>
-    </div>
-  );
+function InventoryTable({ products, adjustments, setAdjustments, onAdjust, onHistory, busy }) {
+  return <section className="sp-card overflow-hidden"><div className="border-b border-border px-6 py-5"><h2 className="text-xl font-semibold text-primary">Stock control</h2><p className="mt-1 text-sm text-secondary">Every adjustment creates an audit log entry.</p></div><div className="overflow-x-auto"><table className="min-w-full divide-y divide-border text-sm"><thead className="bg-surface-muted text-left text-xs uppercase tracking-[0.14em] text-secondary"><tr><th className="px-6 py-3 font-medium">Product</th><th className="px-6 py-3 font-medium">Status</th><th className="px-6 py-3 font-medium">Stock</th><th className="px-6 py-3 font-medium">Adjustment</th><th className="px-6 py-3 font-medium">Audit</th></tr></thead><tbody className="divide-y divide-border">{products.map((product) => { const status = stockStatus(product); return <tr key={product._id}><td className="px-6 py-4"><p className="font-medium text-primary">{product.name}</p><p className="mt-1 font-mono text-xs text-secondary">{product.sku}</p></td><td className="px-6 py-4"><StatusBadge {...status} /></td><td className="px-6 py-4 text-secondary">{product.stock} <span className="text-xs">/ threshold {product.lowStockThreshold}</span></td><td className="px-6 py-4"><div className="flex gap-2"><input className="sp-input w-24" type="number" step="1" value={adjustments[product._id] || ''} placeholder="+/-" onChange={(event) => setAdjustments((current) => ({ ...current, [product._id]: event.target.value }))} /><button type="button" className="sp-button-primary" disabled={busy} onClick={() => onAdjust(product)}>Apply</button></div></td><td className="px-6 py-4"><button type="button" className="text-sm font-medium text-accent hover:opacity-80" onClick={() => onHistory(product._id)}>View history</button></td></tr>; })}</tbody></table></div></section>;
 }
 
-function StatusBadge({ status }) {
-  const classes =
-    status === 'success'
-      ? 'border-primary/30 text-primary'
-      : status === 'failed'
-        ? 'border-error/30 text-error'
-        : status === 'pending'
-          ? 'border-border text-secondary'
-          : status === 'resolved'
-            ? 'border-border text-foreground'
-            : 'border-border text-secondary';
-
-  return (
-    <span className={cn('rounded-full border bg-surface px-3 py-1 text-xs font-normal capitalize', classes)}>
-      {status}
-    </span>
-  );
+function StockLogPanel({ product, logs }) {
+  return <section className="sp-card overflow-hidden"><div className="border-b border-border px-6 py-5"><h2 className="text-xl font-semibold text-primary">Stock history{product ? ` · ${product.name}` : ''}</h2></div><div className="divide-y divide-border">{logs.map((log) => <div key={log._id} className="flex flex-col gap-2 px-6 py-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-medium text-primary">{log.previousStock} → {log.newStock} units</p><p className="mt-1 text-sm text-secondary">{log.changeReason.replace('_', ' ')} · {log.changedBy?.name || 'System'}</p></div><p className="text-sm text-secondary">{formatDate(log.createdAt)}</p></div>)}{logs.length === 0 ? <EmptyState title="No stock history" detail="This product has no recorded changes yet." /> : null}</div></section>;
 }
 
-function InventoryBadge({ status }) {
-  const classes =
-    status === 'healthy'
-      ? 'border-primary/30 text-primary'
-      : status === 'low'
-        ? 'border-border text-secondary'
-        : 'border-error/30 text-error';
-
-  const label =
-    status === 'healthy' ? 'Healthy' : status === 'low' ? 'Low stock' : 'Out of stock';
-
-  return (
-    <span className={cn('rounded-full border bg-card px-3 py-1 text-xs font-normal', classes)}>
-      {label}
-    </span>
-  );
+function PurchaseOrdersPanel({ products, orders, poForm, setPoForm, poLine, setPoLine, onAddLine, onCreate, onAction, onCheckout, busy, simulationEnabled }) {
+  return <div className="grid gap-6 xl:grid-cols-[360px_1fr]"><section className="sp-card p-6"><h2 className="text-xl font-semibold text-primary">New purchase order</h2><p className="mt-1 text-sm text-secondary">Create a supplier order, then move it through draft, ordered, and received.</p><form onSubmit={onCreate} className="mt-6 space-y-4"><Field label="Supplier"><input className="sp-input" value={poForm.supplierName} onChange={(event) => setPoForm({ ...poForm, supplierName: event.target.value })} placeholder="Northstar Supplies" /></Field><Field label="Notes"><textarea className="min-h-20 w-full rounded-xl border border-border bg-surface p-3 text-sm text-primary outline-none focus:border-accent focus:ring-2 focus:ring-accent/20" value={poForm.notes} onChange={(event) => setPoForm({ ...poForm, notes: event.target.value })} placeholder="Optional order notes" /></Field><div className="rounded-xl bg-surface-muted p-4"><p className="text-sm font-medium text-primary">Add line item</p><div className="mt-3 space-y-3"><select className="sp-input" value={poLine.productId} onChange={(event) => setPoLine({ ...poLine, productId: event.target.value })}><option value="">Select product</option>{products.map((product) => <option key={product._id} value={product._id}>{product.name} · {product.sku}</option>)}</select><div className="grid grid-cols-2 gap-2"><input className="sp-input" type="number" min="1" value={poLine.quantity} onChange={(event) => setPoLine({ ...poLine, quantity: event.target.value })} placeholder="Units" /><input className="sp-input" type="number" min="0" step="0.01" value={poLine.unitCost} onChange={(event) => setPoLine({ ...poLine, unitCost: event.target.value })} placeholder="Unit cost" /></div><button type="button" className="sp-button-secondary w-full" onClick={onAddLine}>Add line</button></div></div>{poForm.lineItems.length > 0 ? <div className="space-y-2">{poForm.lineItems.map((item, index) => <div key={`${item.productId}-${index}`} className="flex items-center justify-between rounded-xl border border-border px-3 py-2 text-sm"><span className="text-primary">{item.name} × {item.quantity}</span><button type="button" className="text-danger" onClick={() => setPoForm({ ...poForm, lineItems: poForm.lineItems.filter((_, itemIndex) => itemIndex !== index) })}>Remove</button></div>)}</div> : null}<button type="submit" className="sp-button-primary w-full" disabled={busy === 'create'}>{busy === 'create' ? 'Creating...' : 'Create draft'}</button></form></section><section className="space-y-4"><div><h2 className="text-2xl font-semibold tracking-tight text-primary">Purchase orders</h2><p className="mt-1 text-sm text-secondary">Supplier orders only increase stock when they are received.</p></div>{orders.length === 0 ? <EmptyState title="No purchase orders" detail="Create a draft to start restocking inventory." /> : orders.map((order) => <PurchaseOrderCard key={order._id} order={order} busy={busy} onAction={onAction} onCheckout={onCheckout} simulationEnabled={simulationEnabled} />)}</section></div>;
 }
 
-function RolePill({ role }) {
-  return (
-    <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-normal uppercase tracking-[0.16em] text-secondary">
-      {role}
-    </span>
-  );
+function PurchaseOrderCard({ order, busy, onAction, onCheckout, simulationEnabled }) {
+  const total = order.lineItems.reduce((sum, item) => sum + item.quantity * item.unitCost, 0);
+  return <article className="sp-card p-5"><div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between"><div><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-primary">{order.reference}</h3><OrderStatus status={order.status} /></div><p className="mt-2 text-sm text-secondary">{order.supplierName} · {order.lineItems.length} line item{order.lineItems.length !== 1 ? 's' : ''}</p></div><p className="text-lg font-semibold text-primary">{formatCurrency(total)}</p></div><div className="mt-4 divide-y divide-border rounded-xl border border-border">{order.lineItems.map((item, index) => <div key={`${item.productId?._id || index}`} className="flex items-center justify-between px-4 py-3 text-sm"><span className="text-primary">{item.productId?.name || 'Archived product'}</span><span className="text-secondary">{item.quantity} × {formatCurrency(item.unitCost)}</span></div>)}</div><div className="mt-4 flex flex-wrap gap-2">{order.status === 'draft' ? <><button type="button" className="sp-button-secondary" disabled={busy === `${order._id}-order`} onClick={() => onAction(order, 'order')}>Mark ordered</button><button type="button" className="sp-button-primary" disabled={busy.startsWith(order._id)} onClick={() => onCheckout(order)}>Checkout with Stripe</button>{simulationEnabled ? <><button type="button" className="sp-button-secondary" disabled={busy.startsWith(order._id)} onClick={() => onCheckout(order, 'success')}>Force success</button><button type="button" className="sp-button-secondary" disabled={busy.startsWith(order._id)} onClick={() => onCheckout(order, 'failed')}>Force failure</button></> : null}</> : null}{order.status === 'ordered' ? <button type="button" className="sp-button-primary" disabled={busy === `${order._id}-receive`} onClick={() => onAction(order, 'receive')}>Receive stock</button> : null}{order.status === 'received' ? <span className="text-sm text-secondary">Received {formatDate(order.receivedAt)}</span> : null}</div></article>;
 }
+
+function TransactionsPanel({ transactions, filter, setFilter, isAdmin }) {
+  const filtered = filter === 'all' ? transactions : transactions.filter((transaction) => transaction.status === filter);
+  return <section className="sp-card overflow-hidden"><div className="flex flex-col gap-4 border-b border-border p-6 lg:flex-row lg:items-center lg:justify-between"><div><h2 className="text-xl font-semibold text-primary">Transaction ledger</h2><p className="mt-1 text-sm text-secondary">Payment outcomes and completed inventory movements.</p></div><div className="flex flex-wrap gap-2">{['all', 'success', 'failed', 'pending'].map((item) => <button key={item} type="button" onClick={() => setFilter(item)} className={cn('rounded-xl px-3 py-2 text-sm font-medium', filter === item ? 'bg-accent text-accent-foreground' : 'bg-surface-muted text-secondary')}>{item === 'all' ? 'All' : item}</button>)}</div></div><div className="overflow-x-auto"><table className="min-w-full divide-y divide-border text-sm"><thead className="bg-surface-muted text-left text-xs uppercase tracking-[0.14em] text-secondary"><tr><th className="px-6 py-3 font-medium">Product</th>{isAdmin ? <th className="px-6 py-3 font-medium">Customer</th> : null}<th className="px-6 py-3 font-medium">Amount</th><th className="px-6 py-3 font-medium">Status</th><th className="px-6 py-3 font-medium">Time</th></tr></thead><tbody className="divide-y divide-border">{filtered.map((transaction) => <tr key={transaction._id}><td className="px-6 py-4"><p className="font-medium text-primary">{transaction.productId?.name || 'Archived product'}</p><p className="mt-1 font-mono text-xs text-secondary">{transaction.paymentReference}</p></td>{isAdmin ? <td className="px-6 py-4 text-secondary">{transaction.userId?.email || 'Unknown'}</td> : null}<td className="px-6 py-4 text-primary">{formatCurrency(transaction.amount)}</td><td className="px-6 py-4"><TransactionStatus status={transaction.status} /></td><td className="px-6 py-4 text-secondary">{formatDate(transaction.createdAt)}</td></tr>)}{filtered.length === 0 ? <tr><td colSpan={isAdmin ? 5 : 4} className="px-6 py-8"><EmptyState title="No transactions" detail="No transactions match this filter." /></td></tr> : null}</tbody></table></div></section>;
+}
+
+function AlertsPanel({ alerts, onUpdate }) {
+  return <section className="sp-card p-6"><div><h2 className="text-xl font-semibold text-primary">Inventory alerts</h2><p className="mt-1 text-sm text-secondary">Items that need attention based on configured thresholds.</p></div><div className="mt-6 space-y-3">{alerts.map((alert) => <article key={alert._id} className="rounded-xl border border-border bg-surface-muted p-4"><div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex items-center gap-2"><StatusBadge label={alert.severity === 'high' ? 'High priority' : 'Low stock'} tone={alert.severity === 'high' ? 'danger' : 'warning'} /><span className="text-xs text-secondary">{alert.status}</span></div><h3 className="mt-3 font-semibold text-primary">{alert.title}</h3><p className="mt-1 text-sm leading-6 text-secondary">{alert.message}</p></div><div className="flex gap-2"><button type="button" className="sp-button-secondary" onClick={() => onUpdate(alert, 'read')}>Mark read</button><button type="button" className="sp-button-primary" onClick={() => onUpdate(alert, 'resolved')}>Resolve</button></div></div></article>)}{alerts.length === 0 ? <EmptyState title="No active alerts" detail="All monitored stock levels are healthy." /> : null}</div></section>;
+}
+
+function Field({ label, children }) { return <label className="block"><span className="sp-label">{label}</span>{children}</label>; }
+function MiniFeature({ label, detail }) { return <div className="rounded-xl border border-border bg-surface p-4"><p className="text-sm font-semibold text-primary">{label}</p><p className="mt-1 text-xs text-secondary">{detail}</p></div>; }
+function StatCard({ label, value, detail, loading }) { return <div className="sp-card p-5"><p className="text-sm text-secondary">{label}</p><p className={cn('mt-3 text-3xl font-semibold tracking-tight text-primary', loading && 'animate-pulse')}>{value}</p><p className="mt-2 text-sm text-secondary">{detail}</p></div>; }
+function Metric({ label, value, align }) { return <div className={cn(align === 'right' && 'text-right')}><p className="text-xs text-secondary">{label}</p><p className="mt-1 text-sm font-semibold text-primary">{value}</p></div>; }
+function ActivityRow({ transaction }) { return <div className="flex items-center justify-between gap-4 py-4"><div><p className="font-medium text-primary">{transaction.productId?.name || 'Archived product'}</p><p className="mt-1 text-sm text-secondary">{formatDate(transaction.createdAt)}</p></div><div className="text-right"><p className="font-medium text-primary">{formatCurrency(transaction.amount)}</p><TransactionStatus status={transaction.status} /></div></div>; }
+function HealthRow({ label, value, tone }) { return <div className="flex items-center justify-between rounded-xl bg-surface-muted px-4 py-3"><StatusBadge label={label} tone={tone} /><span className="text-lg font-semibold text-primary">{value}</span></div>; }
+function StatusBadge({ label, tone }) { const colors = { success: 'bg-success/15 text-success', warning: 'bg-warning/15 text-warning', danger: 'bg-danger/15 text-danger' }; return <span className={cn('inline-flex rounded-lg px-2.5 py-1 text-xs font-medium', colors[tone])}>{label}</span>; }
+function TransactionStatus({ status }) { const values = { success: ['Success', 'success'], failed: ['Failed', 'danger'], pending: ['Pending', 'warning'] }; const [label, tone] = values[status] || [status, 'warning']; return <span className="mt-1 inline-block"><StatusBadge label={label} tone={tone} /></span>; }
+function OrderStatus({ status }) { const values = { draft: ['Draft', 'warning'], ordered: ['Ordered', 'warning'], received: ['Received', 'success'] }; const [label, tone] = values[status] || [status, 'warning']; return <StatusBadge label={label} tone={tone} />; }
+function EmptyState({ title, detail }) { return <div className="rounded-xl border border-dashed border-border bg-surface-muted px-5 py-8 text-center"><p className="font-medium text-primary">{title}</p><p className="mt-1 text-sm text-secondary">{detail}</p></div>; }
+function LoadingScreen() { return <main className="flex min-h-screen items-center justify-center bg-background p-6"><div className="sp-card w-full max-w-sm p-8 text-center"><div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-border border-t-accent" /><p className="mt-4 text-sm text-secondary">Loading StockPilot...</p></div></main>; }

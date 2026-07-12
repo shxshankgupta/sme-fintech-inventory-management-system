@@ -49,25 +49,25 @@ export function ToastProvider({ children }) {
           {toasts.map((toast) => (
             <div
               key={toast.id}
-              className={`pointer-events-auto rounded-2xl border bg-surface px-4 py-3 ${
+              className={`pointer-events-auto rounded-xl border bg-surface px-4 py-3 shadow-sm ${
                 toast.tone === 'success'
-                  ? 'border-primary/30'
+                  ? 'border-success/30'
                   : toast.tone === 'error'
-                    ? 'border-error/40'
+                    ? 'border-danger/40'
                     : 'border-border'
               }`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="text-sm font-semibold text-foreground">{toast.title}</p>
+                  <p className="text-sm font-semibold text-primary">{toast.title}</p>
                   {toast.description ? (
-                    <p className="mt-1 text-sm font-normal text-secondary">{toast.description}</p>
+                    <p className="mt-1 text-sm text-secondary">{toast.description}</p>
                   ) : null}
                 </div>
                 <button
                   type="button"
                   onClick={() => removeToast(toast.id)}
-                  className="rounded-xl border border-border bg-card px-2.5 py-1 text-xs font-normal text-secondary transition hover:text-foreground"
+                  className="rounded-lg border border-border bg-surface-muted px-2.5 py-1 text-xs text-secondary transition hover:text-primary"
                 >
                   Close
                 </button>

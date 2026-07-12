@@ -47,46 +47,46 @@ export default function AddProductForm({ onSubmit, loading }) {
   };
 
   return (
-    <div className="rounded-2xl border border-border bg-surface p-6">
+    <div className="sp-card p-6">
       <div className="mb-6 flex items-center justify-between gap-4">
         <div>
-          <p className="text-sm font-normal text-secondary">Product composer</p>
-          <h3 className="mt-2 text-2xl font-semibold text-foreground">
+          <p className="text-sm text-secondary">Inventory</p>
+          <h3 className="mt-1 text-xl font-semibold text-primary">
             Create product
           </h3>
         </div>
-        <span className="rounded-full border border-border bg-card px-3 py-1 text-xs font-normal text-secondary">
+        <span className="rounded-full bg-surface-muted px-3 py-1 text-xs font-medium text-secondary">
           Admin
         </span>
       </div>
 
       <form onSubmit={handleSubmit} className="grid grid-cols-1 gap-4 xl:grid-cols-12">
         <label className="xl:col-span-4">
-          <span className="mb-2 block text-sm font-normal text-secondary">Product name</span>
+          <span className="sp-label">Product name</span>
           <input
             type="text"
             placeholder="NextPay POS Terminal"
             value={formData.name}
             onChange={(event) => setFormData({ ...formData, name: event.target.value })}
             required
-            className="input"
+            className="sp-input"
           />
         </label>
 
         <label className="xl:col-span-2">
-          <span className="mb-2 block text-sm font-normal text-secondary">SKU</span>
+          <span className="sp-label">SKU</span>
           <input
             type="text"
             placeholder="POS-001"
             value={formData.sku}
             onChange={(event) => setFormData({ ...formData, sku: event.target.value })}
             required
-            className="input uppercase"
+            className="sp-input uppercase"
           />
         </label>
 
         <label className="xl:col-span-2">
-          <span className="mb-2 block text-sm font-normal text-secondary">Price</span>
+          <span className="sp-label">Price</span>
           <input
             type="number"
             min="0.01"
@@ -94,12 +94,12 @@ export default function AddProductForm({ onSubmit, loading }) {
             value={formData.price}
             onChange={(event) => setFormData({ ...formData, price: event.target.value })}
             required
-            className="input"
+            className="sp-input"
           />
         </label>
 
         <label className="xl:col-span-2">
-          <span className="mb-2 block text-sm font-normal text-secondary">Stock</span>
+          <span className="sp-label">Stock</span>
           <input
             type="number"
             min="0"
@@ -107,12 +107,12 @@ export default function AddProductForm({ onSubmit, loading }) {
             value={formData.stock}
             onChange={(event) => setFormData({ ...formData, stock: event.target.value })}
             required
-            className="input"
+            className="sp-input"
           />
         </label>
 
         <label className="xl:col-span-2">
-          <span className="mb-2 block text-sm font-normal text-secondary">Threshold</span>
+          <span className="sp-label">Threshold</span>
           <input
             type="number"
             min="0"
@@ -122,16 +122,16 @@ export default function AddProductForm({ onSubmit, loading }) {
               setFormData({ ...formData, lowStockThreshold: event.target.value })
             }
             required
-            className="input"
+            className="sp-input"
           />
         </label>
 
         <label className="xl:col-span-3">
-          <span className="mb-2 block text-sm font-normal text-secondary">Category</span>
+          <span className="sp-label">Category</span>
           <select
             value={formData.category}
             onChange={(event) => setFormData({ ...formData, category: event.target.value })}
-            className="input"
+            className="sp-input"
           >
             {CATEGORY_OPTIONS.map((option) => (
               <option key={option}>{option}</option>
@@ -140,7 +140,7 @@ export default function AddProductForm({ onSubmit, loading }) {
         </label>
 
         <label className="xl:col-span-7">
-          <span className="mb-2 block text-sm font-normal text-secondary">Description</span>
+          <span className="sp-label">Description</span>
           <input
             type="text"
             placeholder="Compact card-present device for SME counters."
@@ -148,12 +148,12 @@ export default function AddProductForm({ onSubmit, loading }) {
             onChange={(event) =>
               setFormData({ ...formData, description: event.target.value })
             }
-            className="input"
+            className="sp-input"
           />
         </label>
 
         <div className="flex items-end xl:col-span-2">
-          <button type="submit" disabled={loading} className="btn-primary w-full">
+          <button type="submit" disabled={loading} className="sp-button-primary w-full">
             {loading ? 'Creating...' : 'Create product'}
           </button>
         </div>

@@ -1,367 +1,109 @@
-# 📦 SME Fintech Inventory Platform
+# StockPilot
 
-A full-stack inventory management system built for Small and Medium Enterprises (SMEs) with real-time stock tracking, automated alerts, and integrated payment processing capabilities.
+StockPilot is a Next.js App Router inventory operations workspace for SMEs. It combines role-based access, transaction-safe stock changes, supplier purchase orders, audit logging, Stripe test-mode checkout, low-stock email delivery, reports, and AI-assisted product search.
 
-![Next.js](https://img.shields.io/badge/Next.js-14-black)
-![MongoDB](https://img.shields.io/badge/MongoDB-Database-green)
-![TailwindCSS](https://img.shields.io/badge/TailwindCSS-Styling-blue)
+## Features
 
-## 🌟 Features
+- Server-side JWT authorization for every protected API route.
+- Admin-only product creation, CSV bulk import, stock adjustments, purchase orders, reports, alerts, and stock history.
+- User product browsing and purchase transaction history.
+- MongoDB transaction-backed purchase-order receiving and customer sale stock deductions.
+- `StockLog` audit records for imports, manual adjustments, purchases, and sales.
+- Resend low-stock alert email delivery.
+- Stripe Checkout for supplier purchase orders. Stock changes only after the verified webhook receives `checkout.session.completed`.
+- Claude-powered natural-language product search with strict MongoDB filter allowlisting and safe fallback search.
+- Responsive StockPilot UI with `next-themes` dark/light mode and Recharts reports.
 
-### Core Functionality
+## Requirements
 
-- ✅ **Real-time Inventory Tracking** - Monitor stock levels across all products
-- ✅ **Automated Low Stock Alerts** - Console warnings when stock falls below 10 units
-- ✅ **Portfolio Analytics** - Live calculation of total inventory value
-- ✅ **RESTful API** - Full CRUD operations for product management
-- ✅ **Mock Payment Integration** - Stripe checkout simulation for stock purchases
+- Node.js 18 or later.
+- MongoDB Atlas or a local MongoDB replica set. Transactions are required for safe order receipt and stock operations.
+- Optional service credentials for Stripe, Resend, and Anthropic.
 
-### Technical Highlights
-
-- 🚀 Server-side rendering with Next.js 14 App Router
-- 🔄 Connection pooling with MongoDB caching (prevents "too many connections" errors)
-- 🎨 Modern, responsive UI with Tailwind CSS
-- 📊 Real-time data synchronization
-- 🛡️ Mongoose schema validation
-
----
-
-## 🛠️ Tech Stack
-
-| Layer        | Technology              | Purpose                     |
-| ------------ | ----------------------- | --------------------------- |
-| **Frontend** | Next.js 14 (App Router) | React framework with SSR    |
-| **Styling**  | Tailwind CSS            | Utility-first CSS framework |
-| **Backend**  | Next.js API Routes      | RESTful API endpoints       |
-| **Database** | MongoDB                 | NoSQL document database     |
-| **ODM**      | Mongoose                | MongoDB object modeling     |
-| **Runtime**  | Node.js                 | JavaScript runtime          |
-
----
-
-## 📁 Project Structure
-
-```
-inventory-platform/
-├── app/
-│   ├── api/
-│   │   └── products/
-│   │       └── route.js          # GET & POST API endpoints
-│   ├── page.js                   # Main dashboard UI
-│   ├── layout.js                 # Root layout
-│   └── globals.css               # Global styles
-├── components/
-│   └── AddProductForm.js         # Product creation form
-├── lib/
-│   └── db.js                     # MongoDB connection with caching
-├── models/
-│   └── Product.js                # Mongoose schema
-├── .env.local                    # Environment variables
-└── package.json
-```
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-
-- Node.js 18+ installed
-- MongoDB installed locally OR MongoDB Atlas account
-
-### Installation
-
-1. **Clone the repository**
-
-```bash
-git clone <your-repo-url>
-cd inventory-platform
-```
-
-2. **Install dependencies**
+## Setup
 
 ```bash
 npm install
-```
-
-3. **Configure environment variables**
-
-Create `.env.local` in the project root:
-
-```env
-MONGODB_URI=mongodb://localhost:27017/inventory-db
-# Or for MongoDB Atlas:
-# MONGODB_URI=mongodb+srv://username:password@cluster.mongodb.net/inventory-db
-```
-
-4. **Run the development server**
-
-```bash
+cp .env.example .env.local
 npm run dev
 ```
 
-5. **Open your browser**
+Set the values in `.env.local`:
 
-```
-http://localhost:3000
-```
+| Variable | Purpose |
+| --- | --- |
+| `MONGODB_URI` | MongoDB replica-set or Atlas connection string. |
+| `JWT_SECRET` | Long random secret used to sign sessions. |
+| `ADMIN_REGISTRATION_KEY` | Required when registering an admin account. |
+| `RESEND_API_KEY` | Resend API key for low-stock delivery. |
+| `RESEND_FROM_EMAIL` | Verified Resend sender, for example `StockPilot <alerts@example.com>`. |
+| `LOW_STOCK_EMAIL_TO` | Operations email recipient. |
+| `STRIPE_SECRET_KEY` | Stripe test-mode secret key. |
+| `STRIPE_PUBLISHABLE_KEY` | Stripe test-mode publishable key. |
+| `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret. |
+| `ANTHROPIC_API_KEY` | Anthropic API key for AI search. |
+| `ENABLE_PAYMENT_SIMULATION` | Set `true` only for local Stripe-free testing. |
+| `NEXT_PUBLIC_ENABLE_PAYMENT_SIMULATION` | Set `true` only when the local UI should show simulation controls. |
 
----
-
-## 📡 API Endpoints
-
-### Get All Products
-
-```http
-GET /api/products
-```
-
-**Response:**
-
-```json
-{
-  "success": true,
-  "count": 5,
-  "data": [
-    {
-      "_id": "507f1f77bcf86cd799439011",
-      "name": "Laptop Charger",
-      "price": 45.99,
-      "stock": 5,
-      "category": "Electronics",
-      "createdAt": "2024-12-17T10:30:00.000Z",
-      "updatedAt": "2024-12-17T10:30:00.000Z"
-    }
-  ]
-}
-```
-
-### Add New Product
-
-```http
-POST /api/products
-Content-Type: application/json
-
-{
-  "name": "Gaming Mouse",
-  "price": 59.99,
-  "stock": 25,
-  "category": "Electronics"
-}
-```
-
-**Response:**
-
-```json
-{
-  "success": true,
-  "message": "Product created successfully",
-  "data": { ... }
-}
-```
-
----
-
-## 🧪 Testing the API
-
-### Using cURL
-
-**Add a product:**
+## Seed demo data
 
 ```bash
-curl -X POST http://localhost:3000/api/products \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Wireless Keyboard",
-    "price": 79.99,
-    "stock": 8,
-    "category": "Electronics"
-  }'
+npm run seed
 ```
 
-**Fetch all products:**
+The seed is idempotent. It keys demo data by SKU and does not duplicate existing products.
+
+## CSV import
+
+Admins can import a CSV from the Inventory tab, or send a multipart request to `POST /api/products/import` with a `file` field.
+
+Required columns:
+
+```text
+name,price,stock,category,SKU,threshold
+```
+
+Optional columns:
+
+```text
+description,isActive
+```
+
+The API validates every row, skips invalid or duplicate SKUs, writes import audit logs, and returns inserted/skipped counts with row-level reasons.
+
+## Stripe test mode
+
+Create a draft purchase order in the Purchase orders tab, then select **Checkout with Stripe**. The order becomes `ordered`; it becomes `received` only after Stripe sends a valid `checkout.session.completed` webhook.
+
+For local webhook forwarding:
 
 ```bash
-curl http://localhost:3000/api/products
+stripe listen --forward-to localhost:3000/api/webhooks/stripe
 ```
 
-### Using Postman
+Copy the displayed signing secret into `STRIPE_WEBHOOK_SECRET`.
 
-1. Import the API endpoints
-2. Set method to POST/GET
-3. Add JSON body for POST requests
-4. Send request to `http://localhost:3000/api/products`
+## RBAC verification
 
----
-
-## 💡 Key Features Explained
-
-### 1. Connection Caching
-
-The `lib/db.js` file implements MongoDB connection caching using `global.mongoose`:
-
-- Prevents "too many connections" errors during hot reloads
-- Reuses existing connections
-- Essential for serverless deployments
-
-### 2. Automated Stock Alerts
-
-When stock drops below 10 units during product creation:
-
-```javascript
-if (stock < 10) {
-  console.log(`⚠️ LOW STOCK ALERT: ${name} (Stock: ${stock})`);
-}
-```
-
-This simulates a cron job and can be extended to send emails/SMS.
-
-### 3. Portfolio Analytics
-
-Real-time calculation of total inventory value:
-
-```javascript
-totalValue = Σ(product.price × product.stock)
-```
-
-### 4. Mock Stripe Integration
-
-Simulates payment checkout flow:
-
-- Logs transaction details to console
-- Shows browser alert
-- Ready for real Stripe API integration
-
----
-
-## 🎨 UI Components
-
-### Dashboard Features
-
-- **Portfolio Widget**: Displays total inventory value with gradient styling
-- **Product Table**: Lists all products with color-coded stock status
-- **Summary Cards**: Quick stats (In Stock, Low Stock, Out of Stock)
-- **Add Product Form**: Inline product creation without page reload
-- **Buy Stock Button**: Mock Stripe checkout for each product
-
-### Stock Status Badges
-
-- 🟢 **Green** = In Stock (≥10 units)
-- 🟡 **Yellow** = Low Stock (1-9 units)
-- 🔴 **Red** = Out of Stock (0 units)
-
----
-
-## 🔒 Data Validation
-
-### Product Schema Validation
-
-- **Name**: Required, max 100 characters
-- **Price**: Required, must be ≥ 0
-- **Stock**: Required, must be ≥ 0, defaults to 0
-- **Category**: Required, must be one of: Electronics, Clothing, Food, Books, Other
-
----
-
-## 🚀 Production Deployment
-
-### Vercel (Recommended)
+Start the app, sign in as a regular user, then supply that browser cookie to the direct API test:
 
 ```bash
-npm install -g vercel
-vercel
+STOCKPILOT_USER_COOKIE='inventory-platform-auth=YOUR_COOKIE_VALUE' npm run verify:rbac
 ```
 
-### Environment Variables
+The script directly calls `POST /api/products` and succeeds only when the server rejects the non-admin request with `401` or `403`.
 
-Add these to your hosting platform:
+## Key endpoints
 
-```
-MONGODB_URI=your_production_mongodb_uri
-```
+| Endpoint | Access | Purpose |
+| --- | --- | --- |
+| `POST /api/products/import` | Admin | CSV import with validation and import logs. |
+| `GET /api/stock-logs?productId=` | Admin | Recent product stock history. |
+| `GET, POST /api/purchase-orders` | Admin | List and create supplier order drafts. |
+| `PATCH /api/purchase-orders/:id` | Admin | Move an order to `ordered` or `received`. |
+| `POST /api/checkout` | Admin | Create a Stripe Checkout Session for a draft purchase order. |
+| `POST /api/webhooks/stripe` | Stripe | Verify checkout completion and receive stock. |
+| `GET /api/reports/summary` | Admin | Inventory value, stock status counts, top products. |
+| `POST /api/ai-search` | Authenticated | Natural-language product filtering with safe fallback. |
 
-### Build Command
-
-```bash
-npm run build
-```
-
----
-
-## 🐛 Common Issues & Solutions
-
-### Issue: "Too many connections" error
-
-**Solution**: The connection caching in `lib/db.js` prevents this. Ensure you're importing and calling `connectDB()` in API routes.
-
-### Issue: Products not displaying
-
-**Solution**:
-
-1. Check MongoDB is running: `mongosh`
-2. Verify `.env.local` has correct MONGODB_URI
-3. Check console for errors
-
-### Issue: Form not submitting
-
-**Solution**: Open browser DevTools → Console to see error messages
-
----
-
-## 📈 Future Enhancements
-
-- [ ] User authentication (NextAuth.js)
-- [ ] Real Stripe payment integration
-- [ ] Email/SMS alerts for low stock
-- [ ] Product image uploads
-- [ ] Export data to CSV/PDF
-- [ ] Multi-user role management
-- [ ] Advanced analytics dashboard
-- [ ] Barcode scanning integration
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome! Please follow these steps:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
----
-
-## 📄 License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
----
-
-## 👤 Author
-
-**Shashank**
-
-- GitHub: [@shxshankgupta](https://github.com/shxshankgupta)
-- LinkedIn: [shxshankgupta](https://linkedin.com/in/shxshankgupta)
-- Email: shxshankgupta@gmail.com
-
----
-
-## 🙏 Acknowledgments
-
-- Next.js team for the amazing framework
-- MongoDB for the flexible database
-- Tailwind CSS for beautiful styling utilities
-- The open-source community
-
----
-
-## 📞 Support
-
-For support, email shxshankgupta@gmail.com or open an issue in the GitHub repository.
-
----
-
-**⭐ If you found this project helpful, please give it a star!**
+See [CHANGES.md](./CHANGES.md) for the security audit and implementation notes.

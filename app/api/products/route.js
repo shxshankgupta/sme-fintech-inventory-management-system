@@ -1,10 +1,12 @@
-import connectDB from '@/lib/db';
+import connectDB, { runInTransaction } from '@/lib/db';
 import { requireAuth } from '@/lib/auth';
 import { successResponse, withRouteHandler, parseJsonBody } from '@/lib/api';
 import { AppError } from '@/lib/errors';
 import { productCreateSchema } from '@/lib/validation';
 import { syncLowStockAlert } from '@/lib/alerts';
+import { notifyLowStock } from '@/lib/stock';
 import Product from '@/models/Product';
+import StockLog from '@/models/StockLog';
 
 export const GET = withRouteHandler(async (request) => {
   const user = await requireAuth(request, ['admin', 'user']);
@@ -24,7 +26,7 @@ export const GET = withRouteHandler(async (request) => {
 });
 
 export const POST = withRouteHandler(async (request) => {
-  await requireAuth(request, ['admin']);
+  const user = await requireAuth(request, ['admin']);
   await connectDB();
 
   const payload = productCreateSchema.parse(await parseJsonBody(request));
@@ -34,12 +36,37 @@ export const POST = withRouteHandler(async (request) => {
     throw new AppError('A product with this SKU already exists', 409);
   }
 
-  const product = await Product.create({
-    ...payload,
-    sku: payload.sku.toUpperCase(),
+  const product = await runInTransaction(async (session) => {
+    const [createdProduct] = await Product.create(
+      [
+        {
+          ...payload,
+          sku: payload.sku.toUpperCase(),
+        },
+      ],
+      { session }
+    );
+
+    if (createdProduct.stock > 0) {
+      await StockLog.create(
+        [
+          {
+            productId: createdProduct._id,
+            previousStock: 0,
+            newStock: createdProduct.stock,
+            changeReason: 'import',
+            changedBy: user._id,
+          },
+        ],
+        { session }
+      );
+    }
+
+    await syncLowStockAlert(createdProduct, session);
+    return createdProduct;
   });
 
-  await syncLowStockAlert(product);
+  await notifyLowStock([product], { force: true });
 
   return successResponse(
     {

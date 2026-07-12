@@ -4,7 +4,7 @@ import { requireAuth } from '@/lib/auth';
 import { parseJsonBody, successResponse, withRouteHandler } from '@/lib/api';
 import { AppError } from '@/lib/errors';
 import { simulatePayment } from '@/lib/payment';
-import { syncLowStockAlert } from '@/lib/alerts';
+import { adjustStock, notifyLowStock } from '@/lib/stock';
 import { purchaseSchema, transactionQuerySchema } from '@/lib/validation';
 import Product from '@/models/Product';
 import Transaction from '@/models/Transaction';
@@ -151,7 +151,7 @@ export const POST = withRouteHandler(async (request) => {
   }
 
   try {
-    const updatedTransaction = await runInTransaction(async (session) => {
+    const { updatedTransaction, updatedProduct } = await runInTransaction(async (session) => {
       const pendingTransaction = await Transaction.findOne({
         _id: transaction._id,
         status: 'pending',
@@ -161,42 +161,34 @@ export const POST = withRouteHandler(async (request) => {
         throw new AppError('Transaction is no longer pending', 409);
       }
 
-      const updatedProduct = await Product.findOneAndUpdate(
-        {
-          _id: payload.productId,
-          stock: { $gte: payload.quantity },
-          isActive: true,
-        },
-        {
-          $inc: {
-            stock: -payload.quantity,
-            soldCount: payload.quantity,
-          },
-        },
-        {
-          new: true,
-          session,
-        }
-      );
+      const updatedProduct = await adjustStock({
+        productId: payload.productId,
+        delta: -payload.quantity,
+        reason: 'sale',
+        changedBy: user._id,
+        session,
+      });
 
-      if (!updatedProduct) {
-        throw new AppError('Insufficient stock available', 409);
-      }
+      await Product.updateOne(
+        { _id: updatedProduct._id },
+        { $inc: { soldCount: payload.quantity } },
+        { session }
+      );
 
       pendingTransaction.status = 'success';
       pendingTransaction.failureReason = '';
       pendingTransaction.processedAt = new Date();
       await pendingTransaction.save({ session });
 
-      await syncLowStockAlert(updatedProduct, session);
-
-      return pendingTransaction;
+      return { updatedTransaction: pendingTransaction, updatedProduct };
     });
 
     const hydratedTransaction = await Transaction.findById(updatedTransaction._id)
       .populate('productId', 'name sku category price')
       .populate('userId', 'name email role')
       .lean();
+
+    await notifyLowStock([updatedProduct]);
 
     return successResponse(
       {
