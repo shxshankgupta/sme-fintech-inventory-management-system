@@ -67,7 +67,7 @@ export const POST = withRouteHandler(async (request) => {
       messages: [
         {
           role: 'system',
-          content: `Return only a valid JSON MongoDB filter object. Allowed Product fields: name, sku, category, price, stock, lowStockThreshold, isActive. Allowed logical operators: $and, $or. Allowed comparison operators: $eq, $ne, $lt, $lte, $gt, $gte, $in, $regex. Never use any other field or operator.`,
+          content: `Return only a valid JSON MongoDB filter object. Allowed Product fields: name, sku, category, price, stock, lowStockThreshold, isActive. The 'category' field must only be compared against these exact case-sensitive values: 'Electronics', 'Clothing', 'Food', 'Books', 'Office', 'Hardware', 'Other' (map synonyms or case variations like "office products" or "electronics" to these exact values). Allowed logical operators: $and, $or. Allowed comparison operators: $eq, $ne, $lt, $lte, $gt, $gte, $in, $regex. Never use any other field or operator.`,
         },
         {
           role: 'user',
