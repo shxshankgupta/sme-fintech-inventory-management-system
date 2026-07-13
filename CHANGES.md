@@ -1,5 +1,12 @@
 # StockPilot Change Log
 
+## July 13, 2026: Full Feature Verification Pass & Bug Fixes
+
+- **Tested**: RBAC authorization, CSV bulk import, Purchase Order checkout (Stripe webhook simulation), Low-stock alerts (Resend notifications), Dark/light theme persistence, and Reports chart rendering.
+- **Fixed CSV Import**: Discovered and resolved a parsing error in `sample-products.csv` where unquoted commas in rows 5 and 9 descriptions (`A4 Copier Paper Ream` and `Cable Tie Pack 200mm`) caused inconsistent column parsing failures.
+- **Fixed Alerts**: Configured missing `RESEND_FROM_EMAIL` and `LOW_STOCK_EMAIL_TO` variables in `.env.local` to restore low-stock email triggers.
+- **Stripe & PO Flow**: Verified checkout webhook processing successfully moves draft purchase orders to `received` status, increments product stock levels, and generates audit stock log entries.
+
 ## July 13, 2026: AI Search Swapped to Groq
 
 - Swapped the AI search backend from Anthropic (`@anthropic-ai/sdk`) to Groq (`groq-sdk`).
