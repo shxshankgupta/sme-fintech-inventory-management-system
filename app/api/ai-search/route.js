@@ -1,4 +1,4 @@
-import Anthropic from '@anthropic-ai/sdk';
+import Groq from 'groq-sdk';
 import connectDB from '@/lib/db';
 import { requireAuth } from '@/lib/auth';
 import { parseJsonBody, successResponse, withRouteHandler } from '@/lib/api';
@@ -56,19 +56,34 @@ export const POST = withRouteHandler(async (request) => {
   let fallbackUsed = false;
 
   try {
-    if (!process.env.ANTHROPIC_API_KEY) {
-      throw new Error('Anthropic is not configured');
+    if (!process.env.GROQ_API_KEY) {
+      throw new Error('Groq is not configured');
     }
 
-    const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-    const completion = await anthropic.messages.create({
-      model: 'claude-sonnet-4-6',
+    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+    const completion = await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
       max_tokens: 400,
-      system: `Return only a valid JSON MongoDB filter object. Allowed Product fields: name, sku, category, price, stock, lowStockThreshold, isActive. Allowed logical operators: $and, $or. Allowed comparison operators: $eq, $ne, $lt, $lte, $gt, $gte, $in, $regex. Never use any other field or operator.`,
-      messages: [{ role: 'user', content: query }],
+      messages: [
+        {
+          role: 'system',
+          content: `Return only a valid JSON MongoDB filter object. Allowed Product fields: name, sku, category, price, stock, lowStockThreshold, isActive. Allowed logical operators: $and, $or. Allowed comparison operators: $eq, $ne, $lt, $lte, $gt, $gte, $in, $regex. Never use any other field or operator.`,
+        },
+        {
+          role: 'user',
+          content: query,
+        },
+      ],
     });
-    const text = completion.content.find((item) => item.type === 'text')?.text || '';
-    const candidate = JSON.parse(text);
+    const text = completion.choices[0]?.message?.content || '';
+    
+    // Strip markdown code fences if the model wraps the JSON anyway
+    let cleanedText = text.trim();
+    if (cleanedText.startsWith('```')) {
+      cleanedText = cleanedText.replace(/^```[a-zA-Z]*\s*/, '').replace(/\s*```$/, '');
+    }
+
+    const candidate = JSON.parse(cleanedText);
 
     if (!isSafeFilter(candidate)) {
       throw new Error('Model returned an unsafe filter');

@@ -1,5 +1,13 @@
 # StockPilot Change Log
 
+## July 13, 2026: AI Search Swapped to Groq
+
+- Swapped the AI search backend from Anthropic (`@anthropic-ai/sdk`) to Groq (`groq-sdk`).
+- Switched the route handler at `POST /api/ai-search` to use Groq's `llama-3.3-70b-versatile` model.
+- Reason: Cost savings and accessibility. Groq's free tier eliminates the need for a funded Anthropic API account during local development and demonstration.
+- Handled potential markdown code fences from the model output prior to JSON parsing.
+- Kept request/response payload signatures, validation constraints, and safe fallback text search behaviors exactly the same.
+
 ## Phase 1: Security audit
 
 ### Findings
